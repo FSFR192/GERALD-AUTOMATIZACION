@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, UploadFile, status
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
@@ -130,10 +130,6 @@ app.add_middleware(VercelPathRewriteMiddleware)
 @app.get("/", include_in_schema=False)
 @app.get("/app", include_in_schema=False)
 @app.get("/app/", include_in_schema=False)
-@app.get("/api", include_in_schema=False)
-@app.get("/api/", include_in_schema=False)
-@app.get("/api/index", include_in_schema=False)
-@app.get("/api/index.py", include_in_schema=False)
 def index_portal():
     archivo_index = DIR_WEB / "index.html"
     if archivo_index.is_file():
@@ -142,6 +138,16 @@ def index_portal():
     if raiz_index.is_file():
         return FileResponse(raiz_index, media_type="text/html")
     return RedirectResponse(url="/docs")
+
+
+@app.api_route("/debug-headers", methods=["GET", "POST"], include_in_schema=False)
+@app.api_route("/api/debug-headers", methods=["GET", "POST"], include_in_schema=False)
+def debug_headers(request: Request):
+    return {
+        "url_path": request.url.path,
+        "scope_path": request.scope.get("path"),
+        "headers": dict(request.headers),
+    }
 
 
 @app.get("/app.js", include_in_schema=False)
