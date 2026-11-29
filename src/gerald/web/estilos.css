@@ -168,7 +168,7 @@ textarea { resize: vertical; min-height: 80px; }
   font-size: 15px; letter-spacing: -0.5px;
   box-shadow: 0 2px 10px rgba(99, 102, 241, 0.4);
 }
-.marca-nombre { font-size: 15px; font-weight: 800; color: #fff; line-height: 1.2; }
+.marca-nombre { font-size: 15px; font-weight: 800; color: var(--texto); line-height: 1.2; }
 .marca-tag {
   font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;
   color: var(--acento); display: block;
@@ -180,9 +180,9 @@ textarea { resize: vertical; min-height: 80px; }
   border-radius: var(--radio-sm); cursor: pointer; font-weight: 600; font-size: 14px;
   transition: all .15s ease;
 }
-.barra-enterprise nav button:hover { color: #fff; background: var(--superficie-2); }
+.barra-enterprise nav button:hover { color: var(--texto); background: var(--superficie-2); }
 .barra-enterprise nav button[aria-current=page] {
-  color: #fff; background: var(--superficie-2);
+  color: var(--acento); background: var(--superficie-2);
   border-bottom: 2px solid var(--acento);
 }
 
@@ -266,7 +266,7 @@ textarea { resize: vertical; min-height: 80px; }
   padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
   cursor: pointer; transition: all .15s; white-space: nowrap; color: var(--texto-2);
 }
-.filtro-btn:hover { color: #fff; border-color: var(--texto-3); }
+.filtro-btn:hover { color: var(--texto); border-color: var(--acento); }
 .filtro-btn.activo {
   background: var(--acento); border-color: var(--acento); color: #fff;
   box-shadow: 0 2px 8px var(--acento-suave);
@@ -409,8 +409,9 @@ tfoot td { font-weight: 800; border-bottom: none; font-size: 15px; }
 .btn-plantilla {
   background: var(--superficie); border: 1px solid var(--borde);
   font-size: 12.5px; padding: 6px 12px; border-radius: 6px; cursor: pointer;
+  color: var(--texto);
 }
-.btn-plantilla:hover { border-color: var(--acento); color: #fff; }
+.btn-plantilla:hover { border-color: var(--acento); color: var(--acento); background: var(--superficie-2); }
 
 .lineas-pedido { display: grid; gap: 12px; }
 .linea-fila {

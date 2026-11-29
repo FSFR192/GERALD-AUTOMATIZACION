@@ -152,12 +152,19 @@ def portal_css():
 @app.get("/informe", include_in_schema=False)
 @app.get("/informe.html", include_in_schema=False)
 def portal_informe():
-    archivo_informe = Path(__file__).resolve().parent.parent.parent / "INFORME_LANGCHAIN_GERALD_SPORT.html"
-    if archivo_informe.is_file():
-        return FileResponse(archivo_informe, media_type="text/html")
-    archivo_alt = DIR_WEB / "informe.html"
-    if archivo_alt.is_file():
-        return FileResponse(archivo_alt, media_type="text/html")
+    headers_inline = {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Disposition": "inline",
+    }
+    raiz = Path(__file__).resolve().parent.parent.parent
+    for p in (
+        raiz / "INFORME_LANGCHAIN_GERALD_SPORT.html",
+        raiz / "public" / "informe.html",
+        DIR_WEB / "informe.html",
+        raiz / "index.html",
+    ):
+        if p.is_file():
+            return FileResponse(p, media_type="text/html; charset=utf-8", headers=headers_inline)
     raise HTTPException(status.HTTP_404_NOT_FOUND, "informe.html no encontrado")
 
 

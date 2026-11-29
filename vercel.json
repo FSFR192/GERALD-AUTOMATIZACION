@@ -9,5 +9,21 @@
       "source": "/informe/",
       "destination": "/informe.html"
     }
+  ],
+  "headers": [
+    {
+      "source": "/informe.html",
+      "headers": [
+        { "key": "Content-Type", "value": "text/html; charset=utf-8" },
+        { "key": "Content-Disposition", "value": "inline" }
+      ]
+    },
+    {
+      "source": "/informe",
+      "headers": [
+        { "key": "Content-Type", "value": "text/html; charset=utf-8" },
+        { "key": "Content-Disposition", "value": "inline" }
+      ]
+    }
   ]
 }

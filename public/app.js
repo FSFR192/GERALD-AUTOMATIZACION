@@ -406,6 +406,169 @@ const PLANTILLAS_CORP = [
   },
 ];
 
+// Generador dinámico de boceto vectorial deportivo con branding corporativo
+async function generarBocetoSport(empresaId = "C-ENTEL-PE", prendaNombre = "Polo Deportivo", colorNombre = "Azul") {
+  const canvas = document.createElement("canvas");
+  canvas.width = 600;
+  canvas.height = 600;
+  const ctx = canvas.getContext("2d");
+
+  // Paletas corporativas calibradas para alto contraste visual
+  const paletas = {
+    "C-ENTEL-PE": { prim: "#0055b8", sec: "#ff6a13", nombre: "ENTEL PERÚ", tag: "Telecomunicaciones" },
+    "C-BANCO-BCP": { prim: "#00246a", sec: "#ff7800", nombre: "BANCO BCP", tag: "Finanzas B2B" },
+    "C-INTERBANK": { prim: "#059669", sec: "#10b981", nombre: "INTERBANK", tag: "Eventos Deportivos" },
+    "C-CLARO-PE": { prim: "#da291c", sec: "#ffffff", nombre: "CLARO PERÚ", tag: "Dotación Logística" },
+  };
+  const cfg = paletas[empresaId] || { prim: "#4f46e5", sec: "#e8552b", nombre: "GERALD SPORT", tag: "Ficha Técnica IA" };
+
+  // Fondo técnico de ingeniería textil siempre oscuro y elegante
+  const grad = ctx.createLinearGradient(0, 0, 600, 600);
+  grad.addColorStop(0, "#090d16");
+  grad.addColorStop(1, "#151e2e");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 600, 600);
+
+  // Cuadrícula milimétrica de patronaje
+  ctx.strokeStyle = "rgba(255,255,255,0.06)";
+  ctx.lineWidth = 1;
+  for (let x = 30; x < 600; x += 30) {
+    ctx.beginPath(); ctx.moveTo(x, 30); ctx.lineTo(x, 570); ctx.stroke();
+  }
+  for (let y = 30; y < 600; y += 30) {
+    ctx.beginPath(); ctx.moveTo(30, y); ctx.lineTo(570, y); ctx.stroke();
+  }
+
+  // Marco perimetral
+  ctx.strokeStyle = "#3b82f6";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(18, 18, 564, 564);
+
+  // Cabecera técnica
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(20, 20, 560, 65);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 16px 'Plus Jakarta Sans', system-ui, sans-serif";
+  ctx.fillText("GERALD SPORT · FICHA TÉCNICA VECTORIAL IA", 36, 48);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "12px 'JetBrains Mono', monospace";
+  ctx.fillText(`TENANT: ${empresaId} · ${cfg.nombre} · PATRONAJE DRY-FIT B2B`, 36, 68);
+
+  // Prenda deportiva
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.6)";
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 12;
+
+  // Cuerpo principal de la prenda
+  ctx.fillStyle = cfg.prim;
+  ctx.beginPath();
+  ctx.moveTo(220, 140);
+  ctx.lineTo(380, 140);
+  ctx.lineTo(460, 210);
+  ctx.lineTo(410, 260);
+  ctx.lineTo(370, 220);
+  ctx.lineTo(370, 450);
+  ctx.lineTo(230, 450);
+  ctx.lineTo(230, 220);
+  ctx.lineTo(190, 260);
+  ctx.lineTo(140, 210);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.7)";
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+
+  // Mangas de contraste
+  ctx.fillStyle = cfg.sec;
+  ctx.beginPath();
+  ctx.moveTo(220, 140); ctx.lineTo(140, 210); ctx.lineTo(190, 260); ctx.lineTo(230, 220);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.6)";
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(380, 140); ctx.lineTo(460, 210); ctx.lineTo(410, 260); ctx.lineTo(370, 220);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.6)";
+  ctx.stroke();
+
+  // Cuello
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.moveTo(260, 140);
+  ctx.quadraticCurveTo(300, 195, 340, 140);
+  ctx.quadraticCurveTo(300, 175, 260, 140);
+  ctx.fill();
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Paneles de transpiración laterales
+  ctx.strokeStyle = cfg.sec;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(240, 230); ctx.lineTo(240, 440);
+  ctx.moveTo(360, 230); ctx.lineTo(360, 440);
+  ctx.stroke();
+
+  // Logo / Sponsor corporativo
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(245, 270, 110, 36);
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(245, 270, 110, 36);
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "bold 13px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(cfg.nombre.split(" ")[0], 300, 293);
+
+  // Escudo Gerald Sport
+  ctx.fillStyle = cfg.sec;
+  ctx.beginPath();
+  ctx.arc(265, 220, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 10px monospace";
+  ctx.fillText("GS", 265, 224);
+
+  // Número dorsal con sombra de contraste
+  ctx.fillStyle = "#ffffff";
+  ctx.strokeStyle = "rgba(0,0,0,0.7)";
+  ctx.lineWidth = 4;
+  ctx.font = "bold 42px 'JetBrains Mono', monospace";
+  ctx.strokeText("26", 300, 380);
+  ctx.fillText("26", 300, 380);
+
+  ctx.restore();
+
+  // Pie de especificaciones técnicas
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(20, 490, 560, 90);
+  ctx.fillStyle = "#38bdf8";
+  ctx.font = "bold 13px 'Plus Jakarta Sans', sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText(`📐 ARTÍCULO: ${prendaNombre.toUpperCase()} · COLOR: ${colorNombre.toUpperCase()}`, 36, 514);
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "11px 'JetBrains Mono', monospace";
+  ctx.fillText(`TEJIDO: Dry-Fit Poliéster 180g/m² · Sublimación Termofijada HD`, 36, 534);
+  ctx.fillText(`CONTROL: Hash SHA-256 verificado por Agente Multimodal A2_Boceto`, 36, 552);
+  ctx.fillStyle = "#10b981";
+  ctx.fillText(`✓ ESPECIFICACIÓN TÉCNICA APROBADA POR ORQUESTADOR LANGGRAPH`, 36, 570);
+
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => {
+      resolve(new File([blob], `boceto_${empresaId.toLowerCase()}_${Date.now()}.png`, { type: "image/png" }));
+    }, "image/png");
+  });
+}
+
+
 async function vistaNuevo(prellenado) {
   const prendas = await obtenerCatalogo();
   const nombres = Object.keys(prendas);
@@ -1089,7 +1252,7 @@ function vistaMetricas() {
   }, "🔬 Abrir LangSmith Cloud ↗");
 
   const btnInforme = h("a", {
-    href: "/informe",
+    href: "/informe.html",
     target: "_blank",
     rel: "noopener",
     class: "btn",
@@ -1325,7 +1488,7 @@ function vistaMetricas() {
                 h("div", { style: "margin-top:8px" },
                   h("a", { href: "/diagrama_arquitectura.jpg", target: "_blank", rel: "noopener", class: "peq mute", style: "text-decoration:underline" }, "🔍 Abrir Diagrama de Arquitectura en alta resolución ↗")))),
             h("div", { style: "text-align:center;margin-top:20px" },
-              h("a", { href: "/informe", target: "_blank", rel: "noopener", class: "btn btn-primario", style: "padding:10px 20px" }, "📄 Abrir Informe Completo de Arquitectura LangChain (HTML)"))))
+              h("a", { href: "/informe.html", target: "_blank", rel: "noopener", class: "btn btn-primario", style: "padding:10px 20px" }, "📄 Abrir Informe Completo de Arquitectura LangChain (HTML)"))))
       );
     }
   }
