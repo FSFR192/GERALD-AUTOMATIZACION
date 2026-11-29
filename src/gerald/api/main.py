@@ -108,25 +108,6 @@ app.add_middleware(
 )
 
 
-class VercelPathRewriteMiddleware:
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        if scope.get("type") == "http":
-            headers = dict(scope.get("headers", []))
-            matched = headers.get(b"x-matched-path") or headers.get(b"x-forwarded-uri") or headers.get(b"x-invoke-path")
-            if matched:
-                matched_str = matched.decode("latin1").split("?")[0]
-                curr_path = scope.get("path", "")
-                if curr_path in ("/api/index.py", "/api/index", "/api") or curr_path.startswith("/api/index"):
-                    scope["path"] = matched_str
-        await self.app(scope, receive, send)
-
-
-app.add_middleware(VercelPathRewriteMiddleware)
-
-
 @app.get("/", include_in_schema=False)
 @app.get("/app", include_in_schema=False)
 @app.get("/app/", include_in_schema=False)
@@ -700,12 +681,3 @@ def simular_pedidos(usuario: Usuario = Depends(autenticar)):
 
 # ---------- Portal web (interfaz de usuario) ----------
 app.mount("/app", StaticFiles(directory=DIR_WEB, html=True), name="portal")
-
-
-@app.api_route("/{path_resto:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"], include_in_schema=False)
-def catch_all_debug(request: Request, path_resto: str):
-    return {
-        "catch_all_path": path_resto,
-        "scope_path": request.scope.get("path"),
-        "headers": dict(request.headers),
-    }
