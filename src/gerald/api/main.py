@@ -700,3 +700,12 @@ def simular_pedidos(usuario: Usuario = Depends(autenticar)):
 
 # ---------- Portal web (interfaz de usuario) ----------
 app.mount("/app", StaticFiles(directory=DIR_WEB, html=True), name="portal")
+
+
+@app.api_route("/{path_resto:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"], include_in_schema=False)
+def catch_all_debug(request: Request, path_resto: str):
+    return {
+        "catch_all_path": path_resto,
+        "scope_path": request.scope.get("path"),
+        "headers": dict(request.headers),
+    }
