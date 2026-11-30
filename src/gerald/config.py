@@ -34,9 +34,13 @@ class Settings(BaseSettings):
     dir_bocetos: str = "/tmp/bocetos" if os.environ.get("VERCEL") else "./data/bocetos"
     tamano_max_mb: int = 10
     limite_por_minuto: int = 10
-    smtp_host: str = "localhost"
-    correo_admin: str = "admin@geraldsport.pe"
-    correo_almacen: str = "almacen@geraldsport.pe"
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_usuario: str = "fenandofloresrivera@gmail.com"
+    smtp_password: str = ""
+    correo_admin: str = "fenandofloresrivera@gmail.com"
+    correo_almacen: str = "fenandofloresrivera@gmail.com"
+    correo_cliente_demo: str = "floresllapofernando@gmail.com"  # destinatario de los clientes en modo demo
 
     @field_validator("google_api_key", mode="before")
     @classmethod

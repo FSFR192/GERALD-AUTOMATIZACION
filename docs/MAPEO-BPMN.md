@@ -40,3 +40,10 @@ Fuente: `docs/bpmn/TO-BE_GeraldSport_Previo.bpmn`. Toda fila debe tener prueba (
 | Libro de reglas (7 materiales, 14 recetas, parámetros) | `db/semilla.py` → `db/init.py` · `db/postgres.cargar_parametros` | test_semilla, test_postgres |
 | Modo demo sin Postgres | `demo.py` (`GERALD_MODO=demo`) · `POST /demo/sesion` (solo demo) | test_demo, test_portal |
 | Portal de pedidos (interfaz por carril) | `web/` servido en `/app`: Cliente (nuevo pedido, mis pedidos, aceptación 1 clic), Administrador (bandeja con boceto y borrador), Almacén (faltantes), Gobernanza (calibración) · `GET /pedidos`, `/catalogo`, `/pedidos/{id}/boceto`, `/almacen/requerimientos` | test_portal |
+
+## Autorización por rol (API)
+
+- `POST /pedidos`: cliente y administrador (en nombre de un tenant). Almacén y auditor no crean pedidos.
+- `POST /pedidos/{id}/aceptacion` (A4, aceptación 1 clic): solo **cliente** titular.
+- `POST /revision/{id}` (HITL): solo **administrador**; el auditor es de solo lectura.
+- `POST /demo/simular`: solo administrador y solo con `GERALD_MODO=demo`.

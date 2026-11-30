@@ -44,7 +44,13 @@ def construir_servicios_produccion():
     servicios = Servicios(
         pedidos=PedidosPG(pool),
         almacen=AlmacenPG(pool),
-        notificador=NotificadorCorreo(cfg.smtp_host),
+        notificador=NotificadorCorreo(
+            host=cfg.smtp_host,
+            port=cfg.smtp_port,
+            remitente=cfg.smtp_usuario,
+            usuario=cfg.smtp_usuario,
+            password=cfg.smtp_password,
+        ),
         interprete=InterpreteVision(),
         evaluador=EvaluadorLLM(),
         parametros=cargar_parametros(pool),
@@ -188,23 +194,21 @@ def img_diagrama_bpmn():
     raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontrada")
 
 
-@app.get("/captura_langsmith_dashboard.png", include_in_schema=False)
-@app.get("/images/captura_langsmith_dashboard.png", include_in_schema=False)
-def img_ls_dash():
+_CAPTURAS = {"langsmith_dashboard", "langsmith_traza", "langsmith_traces", "langsmith_agentes", "langsmith_agentes2",
+    "langsmith_llm", "portal_pedidos", "portal_detalle", "portal_boceto", "correo_bandeja", "correo_recepcion",
+    "correo_cotizacion", "correo_revision"}
+
+
+@app.get("/captura_{nombre}.png", include_in_schema=False)
+@app.get("/images/captura_{nombre}.png", include_in_schema=False)
+def img_captura(nombre: str):
+    if nombre not in _CAPTURAS:  # lista cerrada: nunca se arma una ruta con entrada del usuario
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontrada")
     raiz = Path(__file__).resolve().parent.parent.parent
-    for p in (raiz / "captura_langsmith_dashboard.png", DIR_WEB / "captura_langsmith_dashboard.png", raiz / "public" / "captura_langsmith_dashboard.png"):
+    archivo = f"captura_{nombre}.png"
+    for p in (raiz / archivo, DIR_WEB / archivo, raiz / "public" / archivo):
         if p.is_file():
             return FileResponse(p, media_type="image/png")
-    raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontrada")
-
-
-@app.get("/captura_langsmith_trace.jpg", include_in_schema=False)
-@app.get("/images/captura_langsmith_trace.jpg", include_in_schema=False)
-def img_ls_trace():
-    raiz = Path(__file__).resolve().parent.parent.parent
-    for p in (raiz / "captura_langsmith_trace.jpg", DIR_WEB / "captura_langsmith_trace.jpg", raiz / "public" / "captura_langsmith_trace.jpg"):
-        if p.is_file():
-            return FileResponse(p, media_type="image/jpeg")
     raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontrada")
 
 
@@ -304,7 +308,7 @@ async def crear_pedido(
     boceto: UploadFile = File(None, description="Alias para archivo de boceto"),
     usuario: Usuario = Depends(limitar),
 ):
-    if usuario.rol not in ("cliente", "administrador", "almacen", "auditor"):
+    if usuario.rol not in ("cliente", "administrador"):  # almacén y auditor no crean pedidos
         raise HTTPException(status.HTTP_403_FORBIDDEN, "No autorizado")
 
     archivo_final = archivo or boceto
@@ -481,7 +485,7 @@ class Aceptacion(BaseModel):
     description="`acepta: true` registra el contrato y reserva materiales; `false` cierra el pedido.",
 )
 @app.post("/api/pedidos/{pedido_id}/aceptacion", tags=["Cliente"], include_in_schema=False)
-def aceptar(pedido_id: str, cuerpo: Aceptacion, usuario: Usuario = Depends(requerir_rol("cliente", "administrador", "almacen", "auditor"))):
+def aceptar(pedido_id: str, cuerpo: Aceptacion, usuario: Usuario = Depends(requerir_rol("cliente"))):  # solo el titular contrata
     grafo, servicios = _grafo()
     _pausa(pedido_id, "aceptacion_cliente")
     pedido_vals = grafo.get_state({"configurable": {"thread_id": pedido_id}}).values.get("pedido")
@@ -517,7 +521,7 @@ def bandeja(usuario: Usuario = Depends(requerir_rol("administrador", "auditor"))
     description="Aprobar envía la cotización al cliente. Rechazar exige `comentario`, que se envía "
     "al cliente como observación.",
 )
-def revisar(pedido_id: str, cuerpo: Revision, usuario: Usuario = Depends(requerir_rol("administrador", "auditor"))):
+def revisar(pedido_id: str, cuerpo: Revision, usuario: Usuario = Depends(requerir_rol("administrador"))):  # auditor = solo lectura
     grafo, servicios = _grafo()
     _pausa(pedido_id, "revision_admin")
     servicios.pedidos.auditar(usuario.id, "revision", pedido_id, cuerpo.model_dump())
@@ -589,7 +593,11 @@ def sesion_demo(cuerpo: SesionDemo):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No disponible")
     from gerald.demo import token
 
-    return {"token": token(cuerpo.rol, cuerpo.id), "rol": cuerpo.rol, "id": cuerpo.id}
+    cfg = settings()
+    correo = {"cliente": cfg.correo_cliente_demo, "administrador": cfg.correo_admin, "almacen": cfg.correo_almacen}.get(
+        cuerpo.rol
+    )
+    return {"token": token(cuerpo.rol, cuerpo.id, correo), "rol": cuerpo.rol, "id": cuerpo.id}
 
 
 @app.get("/demo/estado", include_in_schema=False)
@@ -604,7 +612,7 @@ def estado_demo():
 @app.post("/demo/simular/", include_in_schema=False)
 @app.post("/api/demo/simular", include_in_schema=False)
 @app.post("/api/demo/simular/", include_in_schema=False)
-def simular_pedidos(usuario: Usuario = Depends(autenticar)):
+def simular_pedidos(usuario: Usuario = Depends(requerir_rol("administrador"))):
     """Puebla el sistema con pedidos simulados multiempresa para demostrar la suite."""
     if settings().modo != "demo":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Solo en modo demo")
@@ -673,7 +681,7 @@ def simular_pedidos(usuario: Usuario = Depends(autenticar)):
         p = PedidoEntrada(
             pedido_id=c["pedido_id"],
             cliente_id=c["cliente_id"],
-            correo_cliente=c["correo"],
+            correo_cliente=settings().correo_cliente_demo,
             boceto_uri=str(boceto_archivo),
             boceto_sha256=sha_boceto,
             lineas=c["lineas"],

@@ -115,3 +115,14 @@ def test_openapi_declara_bearer_y_carriles(cliente):
     operaciones = [op for ruta in esquema["paths"].values() for op in ruta.values()]
     parametros = [p["name"] for op in operaciones for p in op.get("parameters", [])]
     assert "authorization" not in parametros  # el token ya no es un campo de texto suelto
+
+
+def test_roles_de_escritura_estrictos(cliente):
+    """Aceptar = solo cliente; revisar = solo administrador (auditor es solo lectura); simular = solo administrador."""
+    c, _ = cliente
+    aceptar = {"json": {"acepta": True}}
+    for rol in ("administrador", "almacen", "auditor"):
+        assert c.post("/pedidos/P-X/aceptacion", headers=token(rol), **aceptar).status_code == 403
+    for rol in ("cliente", "almacen", "auditor"):
+        assert c.post("/revision/P-X", headers=token(rol), json={"aprobado": True}).status_code == 403
+        assert c.post("/demo/simular", headers=token(rol)).status_code == 403

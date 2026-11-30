@@ -19,6 +19,7 @@ from gerald.db import semilla
 from gerald.db.memoria import AlmacenMemoria, NotificadorMemoria, PedidosMemoria
 from gerald.decision.decide import reglas_fijas
 from gerald.graph import construir_grafo, serializador
+from gerald.notificaciones import NotificadorCorreo
 from gerald.schemas.pedido import PedidoEntrada
 from gerald.schemas.resultados import InterpretacionBoceto
 from gerald.servicios import Servicios
@@ -39,9 +40,32 @@ class InterpreteSinLLM:
 
 
 class NotificadorConsola(NotificadorMemoria):
+    """Notificador de demo: logea a consola y, si hay credenciales SMTP, envía correo real por Gmail."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        cfg = settings()  # lee GERALD_SMTP_* también desde .env (os.environ no lo carga)
+        if cfg.smtp_password:
+            self._gmail = NotificadorCorreo(
+                host=cfg.smtp_host,
+                port=cfg.smtp_port,
+                remitente=cfg.smtp_usuario,
+                usuario=cfg.smtp_usuario,
+                password=cfg.smtp_password,
+            )
+            log.info("📧 Notificador Gmail activo: correos reales habilitados")
+        else:
+            self._gmail = None
+            log.info("📧 Notificador en modo consola (sin GERALD_SMTP_PASSWORD)")
+
     def enviar(self, evento, destinatario, pedido_id, datos) -> None:
         super().enviar(evento, destinatario, pedido_id, datos)
         log.info("correo [%s] → %s · %s", evento, destinatario, pedido_id)
+        if self._gmail:
+            try:
+                self._gmail.enviar(evento, destinatario, pedido_id, datos)
+            except Exception as exc:
+                log.warning("Gmail falló para [%s] → %s: %s", evento, destinatario, exc)
 
 
 def construir_servicios_demo():
