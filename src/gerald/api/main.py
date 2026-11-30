@@ -16,7 +16,7 @@ from gerald.api.seguridad import FIRMAS, Rol, Usuario, autenticar, limitar, requ
 from gerald.calibracion import informe
 from gerald.config import settings
 from gerald.graph import construir_grafo, ejecutar_pedido, reanudar, resumen, serializador
-from gerald.observabilidad import configurar_trazas
+from gerald.observabilidad import configurar_trazas, forzar_flush_langsmith
 from gerald.schemas.pedido import DatosPedido, PedidoEntrada
 from gerald.servicios import Servicios
 from gerald.traza import traza
@@ -352,8 +352,12 @@ async def crear_pedido(
         notas=cuerpo.notas,
     )
     grafo, servicios = _grafo()
-    tareas.add_task(ejecutar_pedido, grafo, pedido, servicios)
-    return {"pedido_id": pedido_id, "estado": "recibido", "cliente_id": cid}
+    # En entornos serverless (Vercel) las BackgroundTasks se congelan al responder el HTTP.
+    # Ejecutamos de forma síncrona para que el grafo complete y envíe las trazas a LangSmith inmediatamente.
+    res_ejecucion = ejecutar_pedido(grafo, pedido, servicios)
+    forzar_flush_langsmith()
+    estado_final = res_ejecucion.get("estado", "recibido") if isinstance(res_ejecucion, dict) else "recibido"
+    return {"pedido_id": pedido_id, "estado": estado_final, "cliente_id": cid}
 
 
 @app.get(

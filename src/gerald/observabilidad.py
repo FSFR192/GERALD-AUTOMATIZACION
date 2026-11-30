@@ -44,6 +44,7 @@ def configurar_trazas() -> bool:
     os.environ["LANGSMITH_TRACING"] = "true"
     os.environ["LANGCHAIN_API_KEY"] = api_key
     os.environ["LANGSMITH_API_KEY"] = api_key
+    os.environ["LANGCHAIN_CALLBACKS_BACKGROUND"] = "false"
     os.environ.setdefault("LANGCHAIN_PROJECT", "gerald-sport")
     os.environ.setdefault("LANGSMITH_PROJECT", "gerald-sport")
     os.environ.setdefault("LANGCHAIN_ENDPOINT", "https://api.smith.langchain.com")
@@ -58,6 +59,17 @@ def configurar_trazas() -> bool:
         os.environ.setdefault("LANGSMITH_HIDE_OUTPUTS", "true")
 
     return True
+
+
+def forzar_flush_langsmith() -> None:
+    """Fuerza el envío inmediato de trazas pendientes a LangSmith antes de congelar serverless."""
+    try:
+        from langsmith import Client
+        client = Client()
+        if hasattr(client, "flush"):
+            client.flush()
+    except Exception:
+        pass
 
 
 def metadatos_traza(pedido_id: str) -> dict:
