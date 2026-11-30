@@ -53,6 +53,7 @@ def construir_servicios_produccion():
             remitente=cfg.smtp_usuario,
             usuario=cfg.smtp_usuario,
             password=cfg.smtp_password,
+            asincrono=True,
         ),
         interprete=InterpreteVision(),
         evaluador=EvaluadorLLM(),
@@ -213,6 +214,20 @@ def img_captura(nombre: str):
         if p.is_file():
             return FileResponse(p, media_type="image/png")
     raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontrada")
+
+
+@app.middleware("http")
+async def vaciar_correos_en_serverless(request: Request, call_next):
+    """En Vercel el proceso se congela al responder: esperamos (máx. 25 s) a que salga la cola de correos.
+    En local no se espera, así la interfaz responde al instante y el correo sale en segundo plano."""
+    respuesta = await call_next(request)
+    if os.environ.get("VERCEL"):
+        vaciar = getattr(ESTADO.get("servicios") and ESTADO["servicios"].notificador, "vaciar", None)
+        if vaciar:
+            from starlette.concurrency import run_in_threadpool
+
+            await run_in_threadpool(vaciar)
+    return respuesta
 
 
 def _grafo():
@@ -578,6 +593,32 @@ def registrar_ingreso(cuerpo: Ingreso, usuario: Usuario = Depends(requerir_rol("
     pedidos = servicios.almacen.ingresar(cuerpo.material_id, cuerpo.cantidad)
     servicios.pedidos.auditar(usuario.id, "ingreso_material", "", cuerpo.model_dump(mode="json"))
     return {pid: reanudar(grafo, pid, None, servicios) for pid in pedidos}
+
+
+# ---------- Diagnóstico del correo (solo administrador) ----------
+@app.post("/correo/diagnostico", tags=["Administrador"], summary="Probar el envío de correo (Gmail SMTP)")
+@app.post("/api/correo/diagnostico", include_in_schema=False)
+def diagnostico_correo(usuario: Usuario = Depends(requerir_rol("administrador"))):
+    """Intenta iniciar sesión en el SMTP y enviar un correo de prueba al administrador. Nunca devuelve secretos."""
+    import smtplib
+    from email.message import EmailMessage
+
+    cfg = settings()
+    if not cfg.smtp_password:
+        return {"ok": False, "error": "GERALD_SMTP_PASSWORD no está configurada en este servidor."}
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = f"Gerald Sport <{cfg.smtp_usuario}>", cfg.correo_admin, "✅ Gerald Sport — prueba de correo"
+    msg.set_content("Si lee este mensaje, el envío de correos del sistema funciona correctamente.")
+    try:
+        with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=15) as smtp:
+            smtp.starttls()
+            smtp.login(cfg.smtp_usuario, cfg.smtp_password)
+            smtp.send_message(msg)
+    except smtplib.SMTPAuthenticationError:
+        return {"ok": False, "error": "Gmail rechazó el usuario/contraseña. Use una contraseña de aplicación de 16 letras (sin espacios)."}
+    except (OSError, smtplib.SMTPException) as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+    return {"ok": True, "enviado_a": cfg.correo_admin}
 
 
 # ---------- Inicio de sesión con usuario y contraseña ----------

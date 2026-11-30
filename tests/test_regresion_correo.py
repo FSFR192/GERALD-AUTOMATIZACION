@@ -46,3 +46,28 @@ def test_correo_caido_no_detiene_el_flujo_y_queda_en_bandeja(construir, nuevo_pe
     assert {e[0] for e in s.notificador.bandeja_salida} >= {"recepcion", "cotizacion"}
     assert s.notificador.reintentar_pendientes() == 0  # sigue caído: se conservan
     assert s.notificador.bandeja_salida
+
+
+def test_envio_asincrono_reutiliza_una_sola_conexion(monkeypatch):
+    """Antes cada correo abría su propia conexión SMTP (varios segundos c/u). Ahora van por una sola, en segundo plano."""
+    import smtplib
+
+    conexiones, enviados = [], []
+
+    class SMTPFalso:
+        def __init__(self, *a, **k):
+            conexiones.append(1)
+
+        def ehlo(self): ...
+        def starttls(self): ...
+        def login(self, *a): ...
+        def send_message(self, msg): enviados.append(msg["Subject"])
+        def quit(self): ...
+
+    monkeypatch.setattr(smtplib, "SMTP", SMTPFalso)
+    n = NotificadorCorreo(host="x", password="clave", asincrono=True)
+    for i in range(4):
+        n.enviar("recepcion", "a@b.pe", f"P-{i}", {})
+    n.enviar("recepcion", "a@b.pe", "P-0", {})  # duplicado: no se reenvía
+    n.vaciar()
+    assert len(enviados) == 4 and len(conexiones) == 1

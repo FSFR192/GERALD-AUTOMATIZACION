@@ -264,6 +264,17 @@ function iniciarApp() {
     return b;
   }));
 
+  const btnProbarCorreo = h("button", {
+    type: "button", class: "btn", title: "Envía un correo de prueba al administrador y muestra el motivo si falla",
+    onclick: async () => {
+      btnProbarCorreo.disabled = true;
+      try {
+        const r = await api("/correo/diagnostico", { method: "POST" });
+        aviso(r.ok ? "✉️ Correo de prueba enviado a " + r.enviado_a : "✉️ Falló el correo: " + r.error, r.ok ? "ok" : "error");
+      } catch (err) { aviso(err.message, "error"); } finally { btnProbarCorreo.disabled = false; }
+    },
+  }, "✉️ Probar correo");
+
   const btnSimulacion = h("button", {
     type: "button",
     class: "btn btn-simulacion",
@@ -294,6 +305,7 @@ function iniciarApp() {
       h("div", { class: "barra-right" },
         btnCrearNav,
         sesion.rol === "administrador" ? btnSimulacion : null,
+        sesion.rol === "administrador" ? btnProbarCorreo : null,
         h("div", { class: "separador-v" }),
         h("div", { class: "tenant-pill" },
           sesion.rol === "cliente" ? [

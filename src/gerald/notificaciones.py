@@ -5,7 +5,9 @@ Soporta Gmail SMTP con TLS (puerto 587) y App Passwords, además de SMTP plano p
 
 import logging
 import os
+import queue
 import smtplib
+import threading
 import time
 from email.message import EmailMessage
 from email.mime.multipart import MIMEMultipart
@@ -173,9 +175,14 @@ class NotificadorCorreo:
 
     Un correo caído nunca detiene a los agentes: el aviso queda en la bandeja de salida y la
     tarea programada lo reintenta. El portal web es el canal principal de las acciones del cliente.
+
+    Con ``asincrono=True`` los correos se encolan y los envía un hilo aparte reutilizando UNA sola
+    conexión SMTP (conectar + STARTTLS + login cuesta varios segundos; antes se hacía por cada correo y
+    el flujo de agentes esperaba cada uno). ``vaciar()`` espera a que la cola termine (útil en serverless).
     """
 
     PAUSA_TRAS_FALLO_S = 60
+    ESPERA_OCIOSA_S = 2.0  # el hilo cierra la conexión si no llegan más correos
 
     def __init__(
         self,
@@ -184,27 +191,40 @@ class NotificadorCorreo:
         remitente: str | None = None,
         usuario: str | None = None,
         password: str | None = None,
+        asincrono: bool = False,
     ) -> None:
         self.host = host
         self.port = port
         self.remitente = remitente or os.environ.get("GERALD_SMTP_REMITENTE", "fenandofloresrivera@gmail.com")
         self.usuario = usuario or os.environ.get("GERALD_SMTP_USUARIO", self.remitente)
         self.password = password or os.environ.get("GERALD_SMTP_PASSWORD", "")
+        self.asincrono = asincrono
         self._enviados: set[tuple[str, str, str]] = set()
+        self._encolados: set[tuple[str, str, str]] = set()
         self.bandeja_salida: list[tuple[str, str, str, dict[str, Any]]] = []
         self._caido_hasta = 0.0
+        self._cola: queue.Queue[tuple[str, str, str, dict[str, Any]]] = queue.Queue()
+        self._hilo: threading.Thread | None = None
+        self._candado = threading.Lock()
+        self._smtp: smtplib.SMTP | None = None
 
+    # ---------- API pública ----------
     def enviar(self, evento: str, destinatario: str, pedido_id: str, datos: dict[str, Any]) -> None:
         clave = (pedido_id, evento, destinatario)
-        if clave in self._enviados and evento != "recordatorio":
+        if evento != "recordatorio" and (clave in self._enviados or clave in self._encolados):
             return
-        try:
-            self._enviar_smtp(evento, destinatario, pedido_id, datos)
-        except ErrorTransitorio:
-            log.warning("correo [%s] a %s en cola: servidor no disponible", evento, pedido_id)
-            self.bandeja_salida.append((evento, destinatario, pedido_id, datos))
+        if self.asincrono:
+            self._encolados.add(clave)
+            self._cola.put((evento, destinatario, pedido_id, datos))
+            self._arrancar_hilo()
             return
-        self._enviados.add(clave)
+        self._procesar(evento, destinatario, pedido_id, datos)
+
+    def vaciar(self, timeout: float = 25.0) -> None:
+        """Espera (hasta ``timeout`` s) a que se envíen los correos encolados."""
+        fin = time.monotonic() + timeout
+        while self._cola.unfinished_tasks and time.monotonic() < fin:
+            time.sleep(0.05)
 
     def reintentar_pendientes(self) -> int:
         """Reenvía la bandeja de salida. Devuelve cuántos se enviaron."""
@@ -218,7 +238,77 @@ class NotificadorCorreo:
                 continue
             self._enviados.add((pedido_id, evento, destinatario))
             enviados += 1
+        self._cerrar()
         return enviados
+
+    # ---------- Cola y envío ----------
+    def _procesar(self, evento: str, destinatario: str, pedido_id: str, datos: dict[str, Any]) -> None:
+        try:
+            self._enviar_smtp(evento, destinatario, pedido_id, datos)
+        except ErrorTransitorio:
+            log.warning("correo [%s] a %s en cola: servidor no disponible", evento, pedido_id)
+            self.bandeja_salida.append((evento, destinatario, pedido_id, datos))
+            return
+        finally:
+            if not self.asincrono:
+                self._cerrar()
+        self._enviados.add((pedido_id, evento, destinatario))
+
+    def _arrancar_hilo(self) -> None:
+        with self._candado:
+            if self._hilo is None or not self._hilo.is_alive():
+                self._hilo = threading.Thread(target=self._trabajar, name="gerald-correo", daemon=True)
+                self._hilo.start()
+
+    def _trabajar(self) -> None:
+        try:
+            while True:
+                try:
+                    item = self._cola.get(timeout=self.ESPERA_OCIOSA_S)
+                except queue.Empty:
+                    return
+                try:
+                    self._procesar(*item)
+                except Exception:  # el hilo no debe morir con un correo defectuoso; se registra con traza
+                    log.exception("correo [%s] falló de forma inesperada", item[0])
+                finally:
+                    self._cola.task_done()
+        finally:
+            self._cerrar()
+            with self._candado:
+                self._hilo = None
+            if not self._cola.empty():  # llegó algo justo al cerrar
+                self._arrancar_hilo()
+
+    def _abrir(self) -> smtplib.SMTP:
+        if self.password:  # Gmail SMTP con TLS y autenticación
+            smtp = smtplib.SMTP(self.host, self.port, timeout=15)
+            smtp.ehlo()
+            smtp.starttls()
+            smtp.ehlo()
+            smtp.login(self.usuario, self.password)
+            return smtp
+        return smtplib.SMTP(self.host, self.port, timeout=5)  # SMTP plano (desarrollo con mailpit)
+
+    def _cerrar(self) -> None:
+        smtp, self._smtp = self._smtp, None
+        if smtp is not None:
+            try:
+                smtp.quit()
+            except (OSError, smtplib.SMTPException):
+                pass
+
+    def _transmitir(self, msg: MIMEMultipart) -> None:
+        for intento in (1, 2):
+            if self._smtp is None:
+                self._smtp = self._abrir()
+            try:
+                self._smtp.send_message(msg)
+                return
+            except smtplib.SMTPServerDisconnected:  # la conexión reutilizada caducó: reabrir una vez
+                self._cerrar()
+                if intento == 2:
+                    raise
 
     def _enviar_smtp(self, evento: str, destinatario: str, pedido_id: str, datos: dict[str, Any]) -> None:
         if time.monotonic() < self._caido_hasta:
@@ -247,20 +337,10 @@ class NotificadorCorreo:
         msg.attach(MIMEText(cuerpo_html, "html", "utf-8"))
 
         try:
-            if self.password:
-                # Gmail SMTP con TLS y autenticación
-                with smtplib.SMTP(self.host, self.port, timeout=10) as smtp:
-                    smtp.ehlo()
-                    smtp.starttls()
-                    smtp.ehlo()
-                    smtp.login(self.usuario, self.password)
-                    smtp.send_message(msg)
-            else:
-                # SMTP plano (desarrollo local con mailpit)
-                with smtplib.SMTP(self.host, self.port, timeout=5) as smtp:
-                    smtp.send_message(msg)
+            self._transmitir(msg)
             log.info("✅ correo [%s] enviado a %s · %s", evento, destinatario, pedido_id)
         except (OSError, smtplib.SMTPException) as exc:
+            self._cerrar()
             self._caido_hasta = time.monotonic() + self.PAUSA_TRAS_FALLO_S
             log.error("❌ correo [%s] falló para %s · %s: %s", evento, destinatario, pedido_id, exc)
             raise ErrorTransitorio("notificacion", f"servidor de correo no disponible: {exc}") from exc

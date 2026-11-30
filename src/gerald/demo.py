@@ -52,11 +52,16 @@ class NotificadorConsola(NotificadorMemoria):
                 remitente=cfg.smtp_usuario,
                 usuario=cfg.smtp_usuario,
                 password=cfg.smtp_password,
+                asincrono=True,
             )
             log.info("📧 Notificador Gmail activo: correos reales habilitados")
         else:
             self._gmail = None
             log.info("📧 Notificador en modo consola (sin GERALD_SMTP_PASSWORD)")
+
+    def vaciar(self, timeout: float = 25.0) -> None:
+        if self._gmail:
+            self._gmail.vaciar(timeout)
 
     def enviar(self, evento, destinatario, pedido_id, datos) -> None:
         super().enviar(evento, destinatario, pedido_id, datos)
