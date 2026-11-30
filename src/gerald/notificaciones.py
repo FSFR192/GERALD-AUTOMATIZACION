@@ -7,6 +7,7 @@ import logging
 import os
 import queue
 import smtplib
+import ssl
 import threading
 import time
 from email.message import EmailMessage
@@ -170,6 +171,42 @@ PLANTILLAS: dict[str, tuple[str, str]] = {
 }
 
 
+def conectar_smtp(host: str, port: int, usuario: str, password: str, timeout: float = 15) -> smtplib.SMTP:
+    """Abre sesión SMTP autenticada. Con Gmail, si el 587 (STARTTLS) se corta o no conecta, prueba el 465 (SSL).
+
+    Algunas redes (p. ej. serverless) cierran el 587 con «Broken pipe / Connection unexpectedly closed»;
+    el 465 usa TLS implícito y suele pasar. Un error de credenciales no se reintenta (no sirve de nada).
+    """
+    intentos: list[tuple[int, bool]] = [(port, port == 465)]
+    if host.endswith("gmail.com") and port != 465:
+        intentos.append((465, True))
+    ultimo: Exception | None = None
+    for puerto, implicito in intentos:
+        smtp: smtplib.SMTP | None = None
+        try:
+            if implicito:
+                smtp = smtplib.SMTP_SSL(host, puerto, timeout=timeout, context=ssl.create_default_context())
+            else:
+                smtp = smtplib.SMTP(host, puerto, timeout=timeout)
+                smtp.ehlo()
+                smtp.starttls()
+                smtp.ehlo()
+            smtp.login(usuario, password)
+            return smtp
+        except smtplib.SMTPAuthenticationError:
+            raise
+        except (smtplib.SMTPException, OSError) as exc:
+            ultimo = exc
+            log.warning("SMTP %s:%s falló (%s: %s)", host, puerto, type(exc).__name__, exc)
+            if smtp is not None:
+                try:
+                    smtp.close()
+                except OSError:
+                    pass
+    assert ultimo is not None
+    raise ultimo
+
+
 class NotificadorCorreo:
     """Notificador con soporte Gmail SMTP TLS (P08).
 
@@ -281,13 +318,8 @@ class NotificadorCorreo:
                 self._arrancar_hilo()
 
     def _abrir(self) -> smtplib.SMTP:
-        if self.password:  # Gmail SMTP con TLS y autenticación
-            smtp = smtplib.SMTP(self.host, self.port, timeout=15)
-            smtp.ehlo()
-            smtp.starttls()
-            smtp.ehlo()
-            smtp.login(self.usuario, self.password)
-            return smtp
+        if self.password:  # Gmail SMTP con TLS y autenticación (587 y, si falla, 465)
+            return conectar_smtp(self.host, self.port, self.usuario, self.password)
         return smtplib.SMTP(self.host, self.port, timeout=5)  # SMTP plano (desarrollo con mailpit)
 
     def _cerrar(self) -> None:

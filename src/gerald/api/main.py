@@ -603,22 +603,31 @@ def diagnostico_correo(usuario: Usuario = Depends(requerir_rol("administrador"))
     import smtplib
     from email.message import EmailMessage
 
+    from gerald.notificaciones import conectar_smtp
+
     cfg = settings()
     if not cfg.smtp_password:
         return {"ok": False, "error": "GERALD_SMTP_PASSWORD no está configurada en este servidor."}
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = f"Gerald Sport <{cfg.smtp_usuario}>", cfg.correo_admin, "✅ Gerald Sport — prueba de correo"
     msg.set_content("Si lee este mensaje, el envío de correos del sistema funciona correctamente.")
-    try:
-        with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=15) as smtp:
-            smtp.starttls()
-            smtp.login(cfg.smtp_usuario, cfg.smtp_password)
-            smtp.send_message(msg)
-    except smtplib.SMTPAuthenticationError:
-        return {"ok": False, "error": "Gmail rechazó el usuario/contraseña. Use una contraseña de aplicación de 16 letras (sin espacios)."}
-    except (OSError, smtplib.SMTPException) as exc:
-        return {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
-    return {"ok": True, "enviado_a": cfg.correo_admin}
+    ultimo: Exception | None = None
+    for _ in range(2):  # una conexión cortada a mitad del envío se reintenta con una conexión nueva
+        try:
+            smtp = conectar_smtp(cfg.smtp_host, cfg.smtp_port, cfg.smtp_usuario, cfg.smtp_password)
+            try:
+                smtp.send_message(msg)
+            finally:
+                try:
+                    smtp.quit()
+                except (OSError, smtplib.SMTPException):
+                    pass
+            return {"ok": True, "enviado_a": cfg.correo_admin}
+        except smtplib.SMTPAuthenticationError:
+            return {"ok": False, "error": "Gmail rechazó el usuario/contraseña. Use una contraseña de aplicación de 16 letras (sin espacios)."}
+        except (OSError, smtplib.SMTPException) as exc:
+            ultimo = exc
+    return {"ok": False, "error": f"{type(ultimo).__name__}: {str(ultimo)[:160]} (se probó el puerto 587 y el 465)"}
 
 
 # ---------- Inicio de sesión con usuario y contraseña ----------

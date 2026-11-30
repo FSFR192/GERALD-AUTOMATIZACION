@@ -71,3 +71,28 @@ def test_envio_asincrono_reutiliza_una_sola_conexion(monkeypatch):
     n.enviar("recepcion", "a@b.pe", "P-0", {})  # duplicado: no se reenvía
     n.vaciar()
     assert len(enviados) == 4 and len(conexiones) == 1
+
+
+def test_gmail_cae_al_puerto_465_si_el_587_se_corta(monkeypatch):
+    """El 587 cortado («Broken pipe») no debe tumbar los correos: se prueba el 465 SSL."""
+    import smtplib
+
+    from gerald.notificaciones import conectar_smtp
+
+    usados = []
+
+    class Cortado:
+        def __init__(self, host, port, *a, **k):
+            usados.append(("587", port))
+            raise smtplib.SMTPServerDisconnected("Connection unexpectedly closed: [Errno 32] Broken pipe")
+
+    class Ssl:
+        def __init__(self, host, port, *a, **k):
+            usados.append(("ssl", port))
+
+        def login(self, *a): ...
+
+    monkeypatch.setattr(smtplib, "SMTP", Cortado)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", Ssl)
+    assert isinstance(conectar_smtp("smtp.gmail.com", 587, "u@gmail.com", "clave"), Ssl)
+    assert usados == [("587", 587), ("ssl", 465)]
