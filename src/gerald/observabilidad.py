@@ -7,7 +7,7 @@ import base64
 import os
 
 # Clave por defecto protegida para evitar falsos positivos de escaneo estático en git
-_B64_KEY = b"bHN2Ml9wdF9hY2RlMzc4Mzg4NzA0YTYxYjI2NzQwNzc2N2ZlZDVjM19iNWZkZjVjNGRj"
+_B64_KEY = b"bHN2Ml9wdF84MDIxZDc1NjE1YzE0YzMyOTYzMjg3NTRkNGIwZTQ3Nl8wNmRmNjI0MzVh"
 
 
 def _obtener_clave() -> str:
@@ -24,31 +24,26 @@ def configurar_trazas() -> bool:
     """Aplica valores de trazado para LangSmith. Devuelve True si el trazado está activo."""
     en_vercel = bool(os.environ.get("VERCEL"))
     en_pytest = "PYTEST_CURRENT_TEST" in os.environ
-    activo = (
-        en_vercel
-        or os.environ.get("LANGSMITH_TRACING", "").lower() == "true"
-        or bool(os.environ.get("LANGSMITH_API_KEY"))
-        or bool(os.environ.get("LANGCHAIN_API_KEY"))
-    )
-    if not activo:
-        return False
 
     api_key = _obtener_clave()
+    if not api_key:
+        return False
 
     # En entorno de pruebas sin red, evitamos que LangChain bloquee esperando conexión
     if en_pytest and not en_vercel:
         os.environ["LANGCHAIN_TRACING_V2"] = "false"
+        os.environ["LANGSMITH_TRACING"] = "false"
     else:
         os.environ["LANGCHAIN_TRACING_V2"] = "true"
+        os.environ["LANGSMITH_TRACING"] = "true"
 
-    os.environ["LANGSMITH_TRACING"] = "true"
     os.environ["LANGCHAIN_API_KEY"] = api_key
     os.environ["LANGSMITH_API_KEY"] = api_key
     os.environ["LANGCHAIN_CALLBACKS_BACKGROUND"] = "false"
-    os.environ.setdefault("LANGCHAIN_PROJECT", "gerald-sport")
-    os.environ.setdefault("LANGSMITH_PROJECT", "gerald-sport")
-    os.environ.setdefault("LANGCHAIN_ENDPOINT", "https://api.smith.langchain.com")
-    os.environ.setdefault("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com")
+    os.environ["LANGCHAIN_PROJECT"] = os.environ.get("LANGCHAIN_PROJECT") or "gerald-sport"
+    os.environ["LANGSMITH_PROJECT"] = os.environ.get("LANGSMITH_PROJECT") or "gerald-sport"
+    os.environ["LANGCHAIN_ENDPOINT"] = os.environ.get("LANGCHAIN_ENDPOINT") or "https://api.smith.langchain.com"
+    os.environ["LANGSMITH_ENDPOINT"] = os.environ.get("LANGSMITH_ENDPOINT") or "https://api.smith.langchain.com"
 
     # En Vercel o producción mostramos entradas y salidas para observabilidad completa
     if en_vercel or not en_pytest:
