@@ -700,3 +700,15 @@ img[src^="/captura_"]:hover, img.boceto:hover { transform: scale(1.025); box-sha
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
+
+/* ---------- Ajustes de la barra superior (ya no se desborda) ---------- */
+.barra-enterprise { height: auto; min-height: 68px; flex-wrap: wrap; gap: 6px 18px; padding: 8px 24px; }
+.barra-left { height: auto; flex-wrap: wrap; gap: 6px 20px; flex: 1 1 auto; min-width: 0; }
+.barra-enterprise nav { height: auto; flex-wrap: wrap; gap: 2px; }
+.barra-enterprise nav button { padding: 8px 12px; font-size: 13.5px; white-space: nowrap; }
+.barra-right { flex-wrap: wrap; gap: 8px 12px; justify-content: flex-end; }
+.barra-right .btn, .tenant-pill, .usuario-chip, .marca-nombre, .marca-tag, .chip-rol { white-space: nowrap; }
+.marca-enterprise { flex-shrink: 0; }
+.btn-simulacion { color: var(--texto); }
+.btn-salir { color: var(--texto-2); border: 1px solid var(--borde); border-radius: 999px; }
+.btn-salir:hover { color: var(--error); border-color: rgba(239, 68, 68, .5); background: var(--error-suave); }

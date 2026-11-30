@@ -318,7 +318,7 @@ function iniciarApp() {
         h("div", { class: "usuario-chip" },
           h("span", { class: "chip-rol" }, NOMBRE_ROL[sesion.rol]),
           h("span", { class: "usuario-id mono" }, sesion.id)),
-        h("button", { class: "btn btn-texto btn-salir", onclick: cerrarSesion, title: "Cerrar sesión o cambiar de empresa" }, "Cambiar Rol"))),
+        h("button", { class: "btn btn-texto btn-salir", onclick: cerrarSesion, title: "Cerrar sesión" }, "Cerrar sesión"))),
     contenedor);
 
   irA(vistas[0][0]);
@@ -931,7 +931,7 @@ async function vistaMis(extra) {
 
     const cajaBoceto = h("div", { style: "margin-top:16px" });
     cuerpo.append(cajaBoceto);
-    mostrarBoceto(p.pedido_id, cajaBoceto);
+    mostrarBoceto(p.pedido_id, cajaBoceto, p.lineas, p.cliente_id);
     detalle.replaceChildren(cuerpo);
   }
 
@@ -974,30 +974,35 @@ function lineaActividad(actividad) {
 
 // Carga el boceto mediante token
 const cacheBocetos = new Map();
-async function mostrarBoceto(pedidoId, caja) {
+async function mostrarBoceto(pedidoId, caja, lineas = [], empresaId = null) {
+  const cabecera = (url) => h("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:10px" },
+    h("h3", {}, "Boceto Técnico & Ficha de Diseño IA"),
+    h("a", { href: url, target: "_blank", rel: "noopener", class: "peq mute", style: "text-decoration:underline" }, "🔍 Pantalla Completa ↗"));
+  const estiloImg = "border:2px solid var(--primario);border-radius:10px;cursor:zoom-in;max-width:100%";
+
+  // Ficha vectorial con TODAS las prendas del pedido (respaldo si no hay archivo o está dañado)
+  async function vectorial() {
+    const f = await generarBocetoSport(empresaId || sesion?.id || "C-ENTEL-PE", lineas);
+    const u = URL.createObjectURL(f);
+    cacheBocetos.set(pedidoId, { tipo: "image/png", url: u, vectorial: true });
+    caja.replaceChildren(cabecera(u), h("img", { class: "boceto", src: u, alt: "Ficha técnica generada del pedido " + pedidoId, style: estiloImg }));
+  }
+
   try {
     if (!cacheBocetos.has(pedidoId)) {
       const r = await api(`/pedidos/${pedidoId}/boceto`);
       cacheBocetos.set(pedidoId, { tipo: r.headers.get("content-type"), url: URL.createObjectURL(await r.blob()) });
     }
-    const b = cacheBocetos.get(pedidoId);
-    caja.replaceChildren(
-      h("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:10px" },
-        h("h3", {}, "Boceto Técnico & Ficha de Diseño IA"),
-        h("a", { href: b.url, target: "_blank", rel: "noopener", class: "peq mute", style: "text-decoration:underline" }, "🔍 Pantalla Completa ↗")),
-      b.tipo === "application/pdf"
-        ? h("div", { class: "boceto-pdf" }, h("a", { href: b.url, target: "_blank", rel: "noopener" }, "📄 Abrir ficha técnica (PDF)"))
-        : h("img", { class: "boceto", src: b.url, alt: "Boceto técnico de " + pedidoId, style: "border:2px solid var(--primario);border-radius:10px;cursor:pointer", onclick: () => window.open(b.url, "_blank") }));
+    const bo = cacheBocetos.get(pedidoId);
+    if (bo.tipo === "application/pdf") {
+      caja.replaceChildren(cabecera(bo.url), h("div", { class: "boceto-pdf" }, h("a", { href: bo.url, target: "_blank", rel: "noopener" }, "📄 Abrir ficha técnica (PDF)")));
+      return;
+    }
+    const img = h("img", { class: "boceto", src: bo.url, alt: "Boceto técnico de " + pedidoId, style: estiloImg });
+    img.addEventListener("error", () => { if (!bo.vectorial) vectorial(); }, { once: true });
+    caja.replaceChildren(cabecera(bo.url), img);
   } catch {
-    // Fallback garantizado con diseño vectorial corporativo
-    generarBocetoSport(sesion?.id || "C-ENTEL-PE", []).then((f) => {
-      const u = URL.createObjectURL(f);
-      caja.replaceChildren(
-        h("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:10px" },
-          h("h3", {}, "Boceto Técnico & Ficha de Diseño IA"),
-          h("a", { href: u, target: "_blank", rel: "noopener", class: "peq mute", style: "text-decoration:underline" }, "🔍 Pantalla Completa ↗")),
-        h("img", { class: "boceto", src: u, alt: "Boceto técnico IA", style: "border:2px solid var(--primario);border-radius:10px;cursor:pointer", onclick: () => window.open(u, "_blank") }));
-    });
+    vectorial();
   }
 }
 
@@ -1108,7 +1113,7 @@ async function vistaBandeja() {
     }
 
     const boceto = h("div", {});
-    mostrarBoceto(p.pedido_id, boceto);
+    mostrarBoceto(p.pedido_id, boceto, p.lineas, p.cliente_id);
     const materiales = p.materiales || [];
 
     return h("article", { class: "tarjeta revision-card" },

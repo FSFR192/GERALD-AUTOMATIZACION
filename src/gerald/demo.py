@@ -19,6 +19,7 @@ from gerald.db import semilla
 from gerald.db.memoria import AlmacenMemoria, NotificadorMemoria, PedidosMemoria
 from gerald.decision.decide import reglas_fijas
 from gerald.graph import construir_grafo, serializador
+from gerald.errores import ErrorTransitorio
 from gerald.notificaciones import NotificadorCorreo
 from gerald.schemas.pedido import PedidoEntrada
 from gerald.schemas.resultados import InterpretacionBoceto
@@ -37,6 +38,44 @@ class InterpreteSinLLM:
             confianza="baja",
             evidencias=["sin modelo de visión: boceto no interpretado"],
         )
+
+
+class _Disyuntor:
+    """Estado compartido: tras una falla transitoria del modelo, no vuelve a llamarlo durante ``pausa_s``."""
+
+    def __init__(self, pausa_s: float = 90.0) -> None:
+        self.pausa_s = pausa_s
+        self._abierto_hasta = 0.0
+
+    @property
+    def abierto(self) -> bool:
+        return time.monotonic() < self._abierto_hasta
+
+    def abrir(self) -> None:
+        self._abierto_hasta = time.monotonic() + self.pausa_s
+
+
+class ConRespaldoLocal:
+    """Modo demo: si el modelo no responde (503/timeout) usa la regla local AL INSTANTE.
+
+    Sin esto cada llamada agotaba 3 reintentos (~30-100 s por pedido) y una simulación tardaba minutos.
+    El resultado sigue siendo un borrador de baja confianza: la política determinista lo manda a revisión del
+    administrador (regla inviolable 1). En producción NO se usa: allí rige RetryPolicy + cola de pendientes (P05).
+    """
+
+    def __init__(self, principal, respaldo, disyuntor: _Disyuntor, nombre: str) -> None:
+        self._principal, self._respaldo, self._disyuntor, self._nombre = principal, respaldo, disyuntor, nombre
+
+    def __call__(self, *args, **kwargs):
+        if self._disyuntor.abierto:
+            return self._respaldo(*args, **kwargs)
+        try:
+            return self._principal(*args, **kwargs)
+        except ErrorTransitorio as exc:
+            self._disyuntor.abrir()
+            log.warning("Modelo no disponible en [%s] (%s): se usa la regla local y se reintenta en %ss",
+                        self._nombre, exc, int(self._disyuntor.pausa_s))
+            return self._respaldo(*args, **kwargs)
 
 
 class NotificadorConsola(NotificadorMemoria):
@@ -80,7 +119,10 @@ def construir_servicios_demo():
         from gerald.agents.a2_boceto import InterpreteVision, OcrVision
         from gerald.decision.decide import EvaluadorLLM
 
-        interprete, evaluador, ocr = InterpreteVision(), EvaluadorLLM(), OcrVision()
+        d = _Disyuntor()
+        interprete = ConRespaldoLocal(InterpreteVision(), InterpreteSinLLM(), d, "boceto")
+        evaluador = ConRespaldoLocal(EvaluadorLLM(), reglas_fijas, d, "decide")
+        ocr = ConRespaldoLocal(OcrVision(), lambda pedido: [], d, "ocr")
     else:
         interprete, evaluador, ocr = InterpreteSinLLM(), reglas_fijas, None
         log.warning("Modo demo sin LLM: todos los pedidos irán a revisión del administrador.")

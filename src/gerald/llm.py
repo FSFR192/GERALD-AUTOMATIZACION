@@ -18,7 +18,7 @@ def get_llm(rol: str = "general"):
             model=cfg.modelo_google,
             api_key=cfg.google_api_key.get_secret_value(),
             temperature=0,
-            timeout=30,
+            timeout=15,
             max_retries=0,  # los reintentos los gestiona RetryPolicy del grafo
         ).with_config(tags=[f"rol:{rol}"])
     from langchain_ollama import ChatOllama
