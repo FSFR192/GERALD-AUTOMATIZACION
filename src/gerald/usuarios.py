@@ -34,36 +34,41 @@ class Cuenta(BaseModel):
 
 CUENTAS: dict[str, Cuenta] = {
     "admin": Cuenta(id="ADM-GLOBAL", rol="administrador", nombre="Administrador Global", correo_de="admin",
-                       clave_hash="scrypt$0cf21966eb5485dc82802399b9070820$9f7b875b7f4fc27115352e90f821d11e5478e79541d03977e1996de4d805f2f1"),
+                       clave_hash="scrypt$0890f8901bc8e4b342ae9f00153729be$f9f73309fb8cd4947155273540e9148d7d1af73510fa9a5b11e85cd115fd755d"),
     "almacen": Cuenta(id="ALM-CENTRAL", rol="almacen", nombre="Almacén Central", correo_de="almacen",
-                       clave_hash="scrypt$9cb6d7d97d60dfea1319e771701a0f35$754ea7284c0fda00c03bf37be6429026b6cfdde4870f38d13805d06d854b0168"),
+                       clave_hash="scrypt$19533b52bc98caf3bce06bc0d7b75154$97262e431efe69a1253f50eb1ae7c188b1a141de24aa14046dae2d1872142f42"),
     "auditor": Cuenta(id="AUD-GOV", rol="auditor", nombre="Comité de Auditoría", correo_de="admin",
-                       clave_hash="scrypt$7444a798dd3e9dbe06e98f96cd3e4bf0$b3dfa2d0fe093f8195d3d71bfa4e36a8eaf67a28174339356b6f24295e64c922"),
+                       clave_hash="scrypt$cb6e085547c8f9069bd84e281ab4fc3e$95565857cfdecb740d63b4a048ac8ad766b21d77af2001be06b1750814c5287b"),
     "entel": Cuenta(id="C-ENTEL-PE", rol="cliente", nombre="Entel Perú S.A.", correo_de="cliente",
-                       clave_hash="scrypt$023eb78ec893d460572eaa02927b76e8$ebc489b841c9d4fc9c2abb5f53aac1c10da306ea8a043fd0951a25faffafd5e4"),
+                       clave_hash="scrypt$78664565f3fbaac67c885edd7aa350ec$ee16db6bb7420a30be5977308cb721734daea10ef6e9b48cb3dc5d0f509acc0b"),
     "bcp": Cuenta(id="C-BANCO-BCP", rol="cliente", nombre="Banco de Crédito BCP", correo_de="cliente",
-                       clave_hash="scrypt$daa470020102f4faa5e4acd015eeade5$d58639a24fe1666ca9cc2ebd9741111152b265203268e2e1489eada38cec157b"),
+                       clave_hash="scrypt$dea88636a667bf5e15e03cf2a24448df$138189c3ac13e1e924ba916a7249ce81a5404da2667af09ece5d6237787f6dc4"),
     "interbank": Cuenta(id="C-INTERBANK", rol="cliente", nombre="Interbank", correo_de="cliente",
-                       clave_hash="scrypt$d1c6a0c0f8be9939d825cbff8846ba3f$30bcbdcda9720b27b47e435a611d184dc3b36a5c70dd340efbaaafc16d2a477d"),
+                       clave_hash="scrypt$1462fabffd4f37de642ed64d19bda71c$06f73729622b90544ee8e546e414b8a61fdf463919cee0e5349f2f9227c9f55a"),
     "claro": Cuenta(id="C-CLARO-PE", rol="cliente", nombre="Claro Perú", correo_de="cliente",
-                       clave_hash="scrypt$467ee07a22c2636fb83b20c9becd81a7$528b53ccd919b6f2befa879d1edff565b10d7afdecdb41a49b98f4f9f622283e"),
+                       clave_hash="scrypt$a8fa1b4bcc1c20117521dd755513fbad$ddfaddde2547f2355cedbe278babd558435c9db1363d135a0e39554924e12016"),
     "club": Cuenta(id="C-001", rol="cliente", nombre="Club Deportivo Sport", correo_de="cliente",
-                       clave_hash="scrypt$ef95bf46751c6485a5b9b7f2de9da096$8e2ddda0a517cce2ab9c96ebed164cb2dbce640c16bb8decab9a3f5016ef5033"),
+                       clave_hash="scrypt$78b4beef0dc4e3143f6583b5c2f52f01$e3ec65ef3d2c5715103f0ab5df08ebdc19be71884aa9eab5fd604e0634885839"),
 }
 
 _N, _R, _P = 2**14, 8, 1
 
 
+def normalizar(clave: str) -> str:
+    """Ignora mayúsculas, guiones y espacios (alfabeto sin caracteres confusos)."""
+    return "".join(clave.split("-")).replace(" ", "").upper()
+
+
 def hashear(clave: str) -> str:
     sal = secrets.token_bytes(16)
-    h = hashlib.scrypt(clave.encode(), salt=sal, n=_N, r=_R, p=_P, dklen=32)
+    h = hashlib.scrypt(normalizar(clave).encode(), salt=sal, n=_N, r=_R, p=_P, dklen=32)
     return f"scrypt${sal.hex()}${h.hex()}"
 
 
 def _coincide(clave: str, almacenado: str) -> bool:
     try:
         _, sal, esperado = almacenado.split("$")
-        h = hashlib.scrypt(clave.encode(), salt=bytes.fromhex(sal), n=_N, r=_R, p=_P, dklen=32)
+        h = hashlib.scrypt(normalizar(clave).encode(), salt=bytes.fromhex(sal), n=_N, r=_R, p=_P, dklen=32)
         return hmac.compare_digest(h.hex(), esperado)
     except ValueError:
         return False
@@ -80,5 +85,5 @@ def autenticar_credenciales(usuario: str, clave: str) -> Cuenta | None:
 
 if __name__ == "__main__":
     for nombre in sys.argv[1:] or ["<usuario>"]:
-        nueva = secrets.token_urlsafe(9)
+        nueva = "-".join("".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(4)) for _ in range(3))
         print(f"{nombre}: contraseña nueva = {nueva}\n  clave_hash=\"{hashear(nueva)}\"")
