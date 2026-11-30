@@ -1532,5 +1532,66 @@ function vistaMetricas() {
   );
 }
 
+// ---------- Efectos visuales (solo presentación) ----------
+(function efectosVisuales() {
+  const reducido = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // 1) Foco de luz que sigue al cursor sobre tarjetas
+  document.addEventListener("pointermove", (e) => {
+    const t = e.target.closest?.(".tarjeta, .kpi-card, .rol-card");
+    if (!t) return;
+    const r = t.getBoundingClientRect();
+    t.style.setProperty("--mx", e.clientX - r.left + "px");
+    t.style.setProperty("--my", e.clientY - r.top + "px");
+  }, { passive: true });
+
+  // 2) Visor ampliado para capturas y bocetos (Esc o clic para cerrar)
+  function abrirVisor(src, texto) {
+    const visor = document.createElement("div");
+    visor.className = "visor";
+    const cerrar = () => { visor.remove(); document.removeEventListener("keydown", alEsc); };
+    const alEsc = (ev) => { if (ev.key === "Escape") cerrar(); };
+    const img = document.createElement("img");
+    img.src = src; img.alt = texto || "Vista ampliada";
+    const x = document.createElement("button");
+    x.className = "visor-cerrar"; x.type = "button"; x.setAttribute("aria-label", "Cerrar"); x.textContent = "✕";
+    const pie = document.createElement("div");
+    pie.className = "visor-pie"; pie.textContent = (texto || "") + "  ·  clic o Esc para cerrar";
+    visor.append(img, x, pie);
+    visor.addEventListener("click", cerrar);
+    document.addEventListener("keydown", alEsc);
+    document.body.append(visor);
+  }
+  // En fase de captura para reemplazar al window.open anterior
+  document.addEventListener("click", (e) => {
+    const img = e.target.closest?.('img[src^="/captura_"], img.boceto');
+    if (!img) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    abrirVisor(img.currentSrc || img.src, img.alt);
+  }, true);
+
+  // 3) Contadores animados en los KPI (cuenta desde 0 al aparecer)
+  function animarKpi(el) {
+    if (reducido || el.dataset.animado) return;
+    const original = el.textContent;
+    const m = original.match(/^(\D*)([\d.,]+)(.*)$/);
+    if (!m) return;
+    const decimales = (m[2].split(".")[1] || "").length;
+    const meta = parseFloat(m[2].replace(/,/g, ""));
+    if (!Number.isFinite(meta) || meta === 0) return;
+    el.dataset.animado = "1";
+    const t0 = performance.now(), dur = 900;
+    (function paso(t) {
+      const k = Math.min(1, (t - t0) / dur), v = meta * (1 - Math.pow(1 - k, 3));
+      el.textContent = m[1] + v.toLocaleString("en-US", { minimumFractionDigits: decimales, maximumFractionDigits: decimales }) + m[3];
+      if (k < 1) requestAnimationFrame(paso); else el.textContent = original;
+    })(t0);
+  }
+  const alCambiar = () => document.querySelectorAll(".kpi-valor:not([data-animado])").forEach(animarKpi);
+  const raiz = document.getElementById("raiz");
+  if (raiz) new MutationObserver(alCambiar).observe(raiz, { childList: true, subtree: true });
+  alCambiar();
+})();
+
 // ---------- Arranque ----------
 if (sesion) iniciarApp(); else pintarLogin();
