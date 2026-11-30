@@ -77,7 +77,7 @@ async function api(ruta, opciones = {}) {
     opciones.body = JSON.stringify(opciones.json);
   }
   const r = await fetch(ruta, { ...opciones, headers: cabeceras });
-  if (r.status === 401) { cerrarSesion(); throw new Error("Su sesión expiró. Ingrese nuevamente."); }
+  if (r.status === 401 && !ruta.includes("/auth/login")) { cerrarSesion(); throw new Error("Su sesión expiró. Ingrese nuevamente."); }
   if (!r.ok) {
     let detalle = "Error " + r.status;
     try {
