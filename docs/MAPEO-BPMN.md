@@ -47,3 +47,10 @@ Fuente: `docs/bpmn/TO-BE_GeraldSport_Previo.bpmn`. Toda fila debe tener prueba (
 - `POST /pedidos/{id}/aceptacion` (A4, aceptación 1 clic): solo **cliente** titular.
 - `POST /revision/{id}` (HITL): solo **administrador**; el auditor es de solo lectura.
 - `POST /demo/simular`: solo administrador y solo con `GERALD_MODO=demo`.
+
+## Acceso (usuario y contraseña)
+
+- `POST /auth/login` → JWT de 8 h con el rol de la cuenta (`src/gerald/usuarios.py`, hashes scrypt). Bloqueo de 5 min tras 5 fallos.
+- `/demo/sesion` (acceso por rol sin contraseña) fue eliminado.
+- Un cliente solo crea pedidos a nombre de su propio tenant (el `cliente_id` enviado se ignora).
+- En Vercel `GERALD_JWT_SECRETO` es obligatorio: sin él el login responde 503.

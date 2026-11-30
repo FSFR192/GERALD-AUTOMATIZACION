@@ -144,52 +144,27 @@ const ROLES = [
 ];
 
 async function pintarLogin() {
-  let demo = true;
-  try { demo = (await (await fetch("/demo/estado")).json()).demo; } catch { /* offline */ }
-  let elegido = ROLES[0];
-  const idInput = h("input", { type: "text", value: elegido.id, "aria-label": "Identificador", autocomplete: "off" });
-
-  const botones = ROLES.map((r) => h("button", {
-    type: "button", class: "rol-card", "aria-pressed": String(r === elegido),
-    onclick: () => {
-      elegido = r; idInput.value = r.id;
-      botones.forEach((b, i) => b.setAttribute("aria-pressed", String(ROLES[i] === r)));
-    },
-  },
-    h("div", { class: "rol-card-header" },
-      h("strong", {}, r.titulo),
-      h("span", { class: "rol-empresa-tag" }, r.empresa)),
-    h("p", { class: "rol-desc" }, r.desc)));
-
-  const tokenInput = h("textarea", { placeholder: "Pegue aquí su JWT de acceso corporativo", rows: 3 });
-  const enviar = h("button", { class: "btn btn-primario btn-grande", type: "submit" }, "Acceder a la Plataforma");
+  const usuario = h("input", { type: "text", name: "usuario", autocomplete: "username", required: true, maxlength: 40, "aria-label": "Usuario", placeholder: "Usuario" });
+  const clave = h("input", { type: "password", name: "clave", autocomplete: "current-password", required: true, maxlength: 128, "aria-label": "Contraseña", placeholder: "Contraseña" });
+  const enviar = h("button", { class: "btn btn-primario btn-grande", type: "submit" }, "Ingresar");
 
   const formulario = h("form", {
     onsubmit: async (e) => {
       e.preventDefault();
       enviar.disabled = true;
       try {
-        if (demo) {
-          const r = await api("/demo/sesion", { method: "POST", json: { rol: elegido.rol, id: idInput.value.trim() } });
-          sesion = { token: r.token, rol: r.rol, id: r.id, empresa: elegido.empresa };
-        } else {
-          const token = tokenInput.value.trim();
-          const datos = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-          sesion = { token, rol: datos.rol, id: datos.sub, empresa: "Corporativo" };
-        }
+        const r = await api("/auth/login", { method: "POST", json: { usuario: usuario.value.trim(), clave: clave.value } });
+        sesion = { token: r.token, rol: r.rol, id: r.id, empresa: r.empresa };
         almacen.guardar("gs_sesion", sesion);
         iniciarApp();
       } catch (err) {
-        aviso(err.message.includes("JSON") || err.message.includes("atob") ? "Token inválido" : err.message, "error");
+        clave.value = "";
+        aviso(err.message, "error");
       } finally { enviar.disabled = false; }
     },
   },
-    demo ? [
-      h("div", { class: "selector-roles-titulo" }, "Seleccione el perfil o empresa corporativa:"),
-      h("div", { class: "roles-grid" }, botones),
-      h("div", { class: "id-override" },
-        h("label", { class: "campo" }, h("span", {}, "Identificador de Cuenta / Tenant ID"), idInput)),
-    ] : h("label", { class: "campo" }, h("span", {}, "Token de acceso"), tokenInput),
+    h("label", { class: "campo" }, h("span", {}, "Usuario"), usuario),
+    h("label", { class: "campo" }, h("span", {}, "Contraseña"), clave),
     enviar);
 
   $raiz().replaceChildren(h("div", { class: "login-contenedor" },
@@ -200,11 +175,10 @@ async function pintarLogin() {
           h("h1", {}, "Gerald Enterprise OS"),
           h("div", { class: "plataforma-sub" }, "Plataforma Multi-Empresa de Abastecimiento & Producción con Agentes IA"))),
       h("div", { class: "banner-multiempresa" },
-        h("div", { class: "chip-multi" }, "MULTI-TENANT ARCHITECTURE"),
-        h("p", {}, "Orquestación LangGraph · Control Tower HITL · LangSmith Observability")),
-      formulario,
-      demo && h("div", { class: "nota-demo" },
-        "💡 Modo Demostración Multi-Empresa activo. Puede alternar entre clientes corporativos o ingresar como Administrador Global para supervisar la torre de control."))));
+        h("div", { class: "chip-multi" }, "ACCESO SEGURO POR ROL"),
+        h("p", {}, "Cada cuenta ve solo lo que su rol permite. Tras 5 intentos fallidos el acceso se bloquea 5 minutos.")),
+      formulario)));
+  usuario.focus();
 }
 
 // ---------- Marco de la Aplicación ----------
@@ -406,160 +380,160 @@ const PLANTILLAS_CORP = [
   },
 ];
 
-// Generador dinámico de boceto vectorial deportivo con branding corporativo
-async function generarBocetoSport(empresaId = "C-ENTEL-PE", prendaNombre = "Polo Deportivo", colorNombre = "Azul") {
+// ---------- Generador de boceto vectorial: una pieza por cada prenda del pedido ----------
+const COLORES_HEX = {
+  rojo: "#dc2626", azul: "#1d4ed8", verde: "#059669", negro: "#111827", blanco: "#f8fafc", amarillo: "#facc15",
+  naranja: "#f97316", gris: "#6b7280", celeste: "#38bdf8", morado: "#7c3aed", violeta: "#7c3aed", rosado: "#ec4899",
+  rosa: "#ec4899", marron: "#92400e", turquesa: "#14b8a6", dorado: "#d4a017", plomo: "#6b7280", guinda: "#7f1d1d",
+};
+const sinTilde = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+function oscurecer(hex, pct) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v) => Math.max(0, Math.min(255, Math.round(v + (255 * pct) / 100)));
+  return "#" + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => f(v).toString(16).padStart(2, "0")).join("");
+}
+
+// "Rojo y Blanco" → { prim: rojo, sec: blanco }. Si no reconoce el color usa la paleta de la empresa.
+function paletaPrenda(colorTexto, cfg) {
+  const palabras = sinTilde(colorTexto || "").split(/[^a-z]+/).filter(Boolean);
+  const hallados = palabras.map((p) => COLORES_HEX[p]).filter(Boolean);
+  const prim = hallados[0] || cfg.prim;
+  const sec = hallados[1] || (hallados[0] ? oscurecer(prim, -22) : cfg.sec);
+  return { prim, sec };
+}
+
+function trazar(ctx, puntos) {
+  ctx.beginPath();
+  puntos.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+}
+const espejo = (pts) => pts.map(([x, y]) => [-x, y]);
+
+function etiquetaLogo(ctx, empresa, x, y, ancho = 110) {
+  ctx.fillStyle = "#fff"; ctx.fillRect(x - ancho / 2, y, ancho, 34);
+  ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 2; ctx.strokeRect(x - ancho / 2, y, ancho, 34);
+  ctx.fillStyle = "#0f172a"; ctx.font = "bold 12px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(empresa.nombre.split(" ")[0], x, y + 22);
+}
+
+// Cada dibujante usa coordenadas centradas en (0,0), caja aprox. 320 × 330.
+const DIBUJANTES = {
+  polo(ctx, c, empresa) {
+    const cuerpo = [[-80, -155], [80, -155], [160, -85], [110, -35], [70, -75], [70, 155], [-70, 155], [-70, -75], [-110, -35], [-160, -85]];
+    ctx.fillStyle = c.prim; trazar(ctx, cuerpo); ctx.fill(); ctx.stroke();
+    const manga = [[-80, -155], [-160, -85], [-110, -35], [-70, -75]];
+    ctx.fillStyle = c.sec; trazar(ctx, manga); ctx.fill(); ctx.stroke();
+    trazar(ctx, espejo(manga)); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.moveTo(-40, -155); ctx.quadraticCurveTo(0, -100, 40, -155);
+    ctx.quadraticCurveTo(0, -120, -40, -155); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = c.sec; ctx.lineWidth = 6; ctx.beginPath();
+    ctx.moveTo(-58, -65); ctx.lineTo(-58, 145); ctx.moveTo(58, -65); ctx.lineTo(58, 145); ctx.stroke();
+    etiquetaLogo(ctx, empresa, 0, -20);
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = "rgba(0,0,0,.7)"; ctx.lineWidth = 4;
+    ctx.font = "bold 42px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
+    ctx.strokeText("26", 0, 85); ctx.fillText("26", 0, 85);
+  },
+  casaca(ctx, c, empresa) {
+    const manga = [[-72, -150], [-84, -140], [-152, 98], [-114, 112], [-78, -30]];
+    ctx.fillStyle = c.sec; trazar(ctx, manga); ctx.fill(); ctx.stroke();
+    trazar(ctx, espejo(manga)); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = c.prim; trazar(ctx, [[-72, -150], [72, -150], [84, -140], [80, 160], [-80, 160], [-84, -140]]); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = c.sec; ctx.fillRect(-80, 140, 160, 20); ctx.strokeRect(-80, 140, 160, 20);
+    ctx.fillStyle = "#e5e7eb"; ctx.beginPath(); ctx.roundRect(-30, -170, 60, 28, 8); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "#e5e7eb"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -142); ctx.lineTo(0, 140); ctx.stroke();
+    ctx.fillStyle = "#e5e7eb"; ctx.beginPath(); ctx.arc(0, -120, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-60, 70); ctx.lineTo(-25, 70); ctx.moveTo(25, 70); ctx.lineTo(60, 70); ctx.stroke();
+    etiquetaLogo(ctx, empresa, 40, -70, 60);
+  },
+  short(ctx, c, empresa) {
+    ctx.fillStyle = c.prim;
+    trazar(ctx, [[-90, -70], [90, -70], [102, 110], [12, 110], [0, 5], [-12, 110], [-102, 110]]); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = c.sec; ctx.fillRect(-90, -70, 180, 28); ctx.strokeRect(-90, -70, 180, 28);
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.moveTo(-12, -42); ctx.lineTo(-12, -5); ctx.moveTo(12, -42); ctx.lineTo(12, -5); ctx.stroke();
+    ctx.strokeStyle = c.sec; ctx.lineWidth = 6; ctx.beginPath();
+    ctx.moveTo(-84, -38); ctx.lineTo(-96, 105); ctx.moveTo(84, -38); ctx.lineTo(96, 105); ctx.stroke();
+    etiquetaLogo(ctx, empresa, -50, 40, 60);
+  },
+};
+
+const NOMBRE_PRENDA = { polo: "Polo", casaca: "Casaca", short: "Short" };
+
+// lineasPedido: [{ prenda, talla, color, cantidad }]. Dibuja una pieza por cada tipo de prenda distinto.
+async function generarBocetoSport(empresaId = "C-ENTEL-PE", lineasPedido = []) {
   const canvas = document.createElement("canvas");
-  canvas.width = 600;
-  canvas.height = 600;
+  canvas.width = 600; canvas.height = 600;
   const ctx = canvas.getContext("2d");
 
-  // Paletas corporativas calibradas para alto contraste visual
   const paletas = {
-    "C-ENTEL-PE": { prim: "#0055b8", sec: "#ff6a13", nombre: "ENTEL PERÚ", tag: "Telecomunicaciones" },
-    "C-BANCO-BCP": { prim: "#00246a", sec: "#ff7800", nombre: "BANCO BCP", tag: "Finanzas B2B" },
-    "C-INTERBANK": { prim: "#059669", sec: "#10b981", nombre: "INTERBANK", tag: "Eventos Deportivos" },
-    "C-CLARO-PE": { prim: "#da291c", sec: "#ffffff", nombre: "CLARO PERÚ", tag: "Dotación Logística" },
+    "C-ENTEL-PE": { prim: "#0055b8", sec: "#ff6a13", nombre: "ENTEL PERÚ" },
+    "C-BANCO-BCP": { prim: "#00246a", sec: "#ff7800", nombre: "BANCO BCP" },
+    "C-INTERBANK": { prim: "#059669", sec: "#10b981", nombre: "INTERBANK" },
+    "C-CLARO-PE": { prim: "#da291c", sec: "#ffffff", nombre: "CLARO PERÚ" },
   };
-  const cfg = paletas[empresaId] || { prim: "#4f46e5", sec: "#e8552b", nombre: "GERALD SPORT", tag: "Ficha Técnica IA" };
+  const cfg = paletas[empresaId] || { prim: "#4f46e5", sec: "#e8552b", nombre: "GERALD SPORT" };
 
-  // Fondo técnico de ingeniería textil siempre oscuro y elegante
+  // Agrupa por tipo de prenda (máx. 4 piezas); suma cantidades y junta tallas.
+  const piezas = new Map();
+  (Array.isArray(lineasPedido) ? lineasPedido : []).forEach((l) => {
+    const tipo = sinTilde(String(l.prenda || "polo")).split("_")[0];
+    const p = piezas.get(tipo) || { tipo, color: l.color, tallas: new Set(), cantidad: 0 };
+    p.tallas.add(l.talla); p.cantidad += l.cantidad || 0;
+    piezas.set(tipo, p);
+  });
+  if (!piezas.size) piezas.set("polo", { tipo: "polo", color: "", tallas: new Set(), cantidad: 0 });
+  const lista = [...piezas.values()].slice(0, 4);
+
   const grad = ctx.createLinearGradient(0, 0, 600, 600);
-  grad.addColorStop(0, "#090d16");
-  grad.addColorStop(1, "#151e2e");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 600, 600);
-
-  // Cuadrícula milimétrica de patronaje
-  ctx.strokeStyle = "rgba(255,255,255,0.06)";
-  ctx.lineWidth = 1;
-  for (let x = 30; x < 600; x += 30) {
-    ctx.beginPath(); ctx.moveTo(x, 30); ctx.lineTo(x, 570); ctx.stroke();
+  grad.addColorStop(0, "#090d16"); grad.addColorStop(1, "#151e2e");
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, 600, 600);
+  ctx.strokeStyle = "rgba(255,255,255,0.06)"; ctx.lineWidth = 1;
+  for (let v = 30; v < 600; v += 30) {
+    ctx.beginPath(); ctx.moveTo(v, 30); ctx.lineTo(v, 570); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(30, v); ctx.lineTo(570, v); ctx.stroke();
   }
-  for (let y = 30; y < 600; y += 30) {
-    ctx.beginPath(); ctx.moveTo(30, y); ctx.lineTo(570, y); ctx.stroke();
-  }
+  ctx.strokeStyle = "#3b82f6"; ctx.lineWidth = 2; ctx.strokeRect(18, 18, 564, 564);
 
-  // Marco perimetral
-  ctx.strokeStyle = "#3b82f6";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(18, 18, 564, 564);
-
-  // Cabecera técnica
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(20, 20, 560, 65);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 16px 'Plus Jakarta Sans', system-ui, sans-serif";
+  ctx.fillStyle = "#1e293b"; ctx.fillRect(20, 20, 560, 65);
+  ctx.fillStyle = "#ffffff"; ctx.font = "bold 16px 'Plus Jakarta Sans', system-ui, sans-serif"; ctx.textAlign = "left";
   ctx.fillText("GERALD SPORT · FICHA TÉCNICA VECTORIAL IA", 36, 48);
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "12px 'JetBrains Mono', monospace";
-  ctx.fillText(`TENANT: ${empresaId} · ${cfg.nombre} · PATRONAJE DRY-FIT B2B`, 36, 68);
+  ctx.fillStyle = "#94a3b8"; ctx.font = "12px 'JetBrains Mono', monospace";
+  ctx.fillText(`TENANT: ${empresaId} · ${cfg.nombre} · ${lista.length} PRENDA(S) DEL PEDIDO`, 36, 68);
 
-  // Prenda deportiva
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.6)";
-  ctx.shadowBlur = 24;
-  ctx.shadowOffsetY = 12;
+  // Distribución: 1 pieza centrada, 2 lado a lado, 3-4 en cuadrícula 2×2.
+  const n = lista.length;
+  const celdas = n === 1 ? [[300, 285, 1.0]]
+    : n === 2 ? [[165, 285, 0.78], [435, 285, 0.78]]
+    : [[165, 200, 0.52], [435, 200, 0.52], [165, 385, 0.52], [435, 385, 0.52]];
+  lista.forEach((p, i) => {
+    const [cx, cy, esc] = celdas[i];
+    const dibujar = DIBUJANTES[p.tipo] || DIBUJANTES.polo;
+    ctx.save();
+    ctx.translate(cx, cy); ctx.scale(esc, esc);
+    ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 12;
+    ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 2.5;
+    dibujar(ctx, paletaPrenda(p.color, cfg), cfg);
+    ctx.restore();
+    if (n > 1) {
+      ctx.fillStyle = "#e2e8f0"; ctx.font = "bold 13px system-ui, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText((NOMBRE_PRENDA[p.tipo] || p.tipo).toUpperCase(), cx, cy + (n === 2 ? 150 : 100));
+    }
+  });
 
-  // Cuerpo principal de la prenda
-  ctx.fillStyle = cfg.prim;
-  ctx.beginPath();
-  ctx.moveTo(220, 140);
-  ctx.lineTo(380, 140);
-  ctx.lineTo(460, 210);
-  ctx.lineTo(410, 260);
-  ctx.lineTo(370, 220);
-  ctx.lineTo(370, 450);
-  ctx.lineTo(230, 450);
-  ctx.lineTo(230, 220);
-  ctx.lineTo(190, 260);
-  ctx.lineTo(140, 210);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.7)";
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  // Mangas de contraste
-  ctx.fillStyle = cfg.sec;
-  ctx.beginPath();
-  ctx.moveTo(220, 140); ctx.lineTo(140, 210); ctx.lineTo(190, 260); ctx.lineTo(230, 220);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.6)";
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(380, 140); ctx.lineTo(460, 210); ctx.lineTo(410, 260); ctx.lineTo(370, 220);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.6)";
-  ctx.stroke();
-
-  // Cuello
-  ctx.fillStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.moveTo(260, 140);
-  ctx.quadraticCurveTo(300, 195, 340, 140);
-  ctx.quadraticCurveTo(300, 175, 260, 140);
-  ctx.fill();
-  ctx.strokeStyle = "#0f172a";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  // Paneles de transpiración laterales
-  ctx.strokeStyle = cfg.sec;
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(240, 230); ctx.lineTo(240, 440);
-  ctx.moveTo(360, 230); ctx.lineTo(360, 440);
-  ctx.stroke();
-
-  // Logo / Sponsor corporativo
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(245, 270, 110, 36);
-  ctx.strokeStyle = "#0f172a";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(245, 270, 110, 36);
-  ctx.fillStyle = "#0f172a";
-  ctx.font = "bold 13px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(cfg.nombre.split(" ")[0], 300, 293);
-
-  // Escudo Gerald Sport
-  ctx.fillStyle = cfg.sec;
-  ctx.beginPath();
-  ctx.arc(265, 220, 12, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 10px monospace";
-  ctx.fillText("GS", 265, 224);
-
-  // Número dorsal con sombra de contraste
-  ctx.fillStyle = "#ffffff";
-  ctx.strokeStyle = "rgba(0,0,0,0.7)";
-  ctx.lineWidth = 4;
-  ctx.font = "bold 42px 'JetBrains Mono', monospace";
-  ctx.strokeText("26", 300, 380);
-  ctx.fillText("26", 300, 380);
-
-  ctx.restore();
-
-  // Pie de especificaciones técnicas
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(20, 490, 560, 90);
-  ctx.fillStyle = "#38bdf8";
-  ctx.font = "bold 13px 'Plus Jakarta Sans', sans-serif";
-  ctx.textAlign = "left";
-  ctx.fillText(`📐 ARTÍCULO: ${prendaNombre.toUpperCase()} · COLOR: ${colorNombre.toUpperCase()}`, 36, 514);
-  ctx.fillStyle = "#cbd5e1";
-  ctx.font = "11px 'JetBrains Mono', monospace";
-  ctx.fillText(`TEJIDO: Dry-Fit Poliéster 180g/m² · Sublimación Termofijada HD`, 36, 534);
-  ctx.fillText(`CONTROL: Hash SHA-256 verificado por Agente Multimodal A2_Boceto`, 36, 552);
+  // Pie: una línea por prenda del pedido
+  ctx.fillStyle = "#1e293b"; ctx.fillRect(20, 470, 560, 110);
+  ctx.textAlign = "left"; ctx.fillStyle = "#38bdf8"; ctx.font = "bold 12px 'Plus Jakarta Sans', sans-serif";
+  ctx.fillText("📐 ARTÍCULOS DEL PEDIDO", 36, 490);
+  ctx.fillStyle = "#cbd5e1"; ctx.font = "11px 'JetBrains Mono', monospace";
+  lista.forEach((p, i) => {
+    const t = [...p.tallas].filter(Boolean).join("/");
+    const txt = `${(NOMBRE_PRENDA[p.tipo] || p.tipo).toUpperCase()} · ${(p.color || "—").toUpperCase()}${t ? " · TALLA " + t : ""}${p.cantidad ? " · ×" + p.cantidad : ""}`;
+    ctx.fillText(txt.slice(0, 78), 36, 508 + i * 15);
+  });
   ctx.fillStyle = "#10b981";
-  ctx.fillText(`✓ ESPECIFICACIÓN TÉCNICA APROBADA POR ORQUESTADOR LANGGRAPH`, 36, 570);
+  ctx.fillText("✓ HASH SHA-256 · ESPECIFICACIÓN VERIFICADA POR ORQUESTADOR LANGGRAPH", 36, 572);
 
   return new Promise((resolve) => {
     canvas.toBlob((blob) => {
@@ -586,7 +560,7 @@ async function vistaNuevo(prellenado) {
     { id: "C-CLARO-PE", nombre: "🔴 Claro Telecom Perú" },
     { id: "C-001", nombre: "👕 Club Deportivo Sport" },
   ];
-  const selectEmpresa = h("select", { "aria-label": "Empresa solicitante" },
+  const selectEmpresa = h("select", { "aria-label": "Empresa solicitante", disabled: sesion.rol === "cliente" },
     empresasLista.map((e) => h("option", { value: e.id, selected: e.id === sesion.id }, e.nombre))
   );
 
@@ -678,8 +652,7 @@ async function vistaNuevo(prellenado) {
       btnBocetoDemo.textContent = "⏳ Generando diseño vectorial con IA...";
       try {
         const emp = selectEmpresa.value || sesion.id;
-        const primera = lineas[0]?.leer();
-        const f = await generarBocetoSport(emp, primera?.prenda || "Polo Deportivo", primera?.color || "Azul");
+        const f = await generarBocetoSport(emp, lineas.map((l) => l.leer()).filter((d) => d.cantidad > 0));
         fijarArchivo(f);
         aviso("✓ Ficha técnica vectorial generada por IA con paleta corporativa.", "ok");
       } catch (e) {
@@ -723,7 +696,7 @@ async function vistaNuevo(prellenado) {
       if (!archivoAEnviar) {
         // Generar ficha técnica vectorial automática con el cliente y prendas seleccionadas
         const clienteDestino = selectEmpresa.value || sesion.id;
-        archivoAEnviar = await generarBocetoSport(clienteDestino, datosLineas[0]?.prenda || "Polo Deportivo", datosLineas[0]?.color || "Azul");
+        archivoAEnviar = await generarBocetoSport(clienteDestino, datosLineas);
         fijarArchivo(archivoAEnviar);
       }
 
@@ -1005,7 +978,7 @@ async function mostrarBoceto(pedidoId, caja) {
         : h("img", { class: "boceto", src: b.url, alt: "Boceto técnico de " + pedidoId, style: "border:2px solid var(--primario);border-radius:10px;cursor:pointer", onclick: () => window.open(b.url, "_blank") }));
   } catch {
     // Fallback garantizado con diseño vectorial corporativo
-    generarBocetoSport(sesion?.id || "C-ENTEL-PE", "Prenda Deportiva", "Azul").then((f) => {
+    generarBocetoSport(sesion?.id || "C-ENTEL-PE", []).then((f) => {
       const u = URL.createObjectURL(f);
       caja.replaceChildren(
         h("div", { style: "display:flex;justify-content:space-between;align-items:center;margin-bottom:10px" },

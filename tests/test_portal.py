@@ -74,14 +74,27 @@ def test_requerimientos_del_almacen(construir, tmp_path, monkeypatch):
     ]
 
 
-def test_login_demo_solo_en_modo_demo(construir, tmp_path, monkeypatch):
+def test_login_usuario_y_contrasena(construir, tmp_path, monkeypatch):
     c, _ = _cliente(construir, tmp_path, monkeypatch)
-    monkeypatch.setattr(settings(), "modo", "produccion")
-    assert c.post("/demo/sesion", json={"rol": "administrador", "id": "X-1"}).status_code == 404
-    monkeypatch.setattr(settings(), "modo", "demo")
-    r = c.post("/demo/sesion", json={"rol": "administrador", "id": "ADM-1"})
+    # el acceso libre por rol ya no existe
+    assert c.post("/demo/sesion", json={"rol": "administrador", "id": "ADM-1"}).status_code in (404, 405)
+    assert c.post("/auth/login", json={"usuario": "admin", "clave": "incorrecta"}).status_code == 401
+    assert c.post("/auth/login", json={"usuario": "no-existe", "clave": "x"}).status_code == 401
+    # 5 fallos seguidos bloquean temporalmente al usuario
+    for _ in range(5):
+        c.post("/auth/login", json={"usuario": "auditor", "clave": "mala"})
+    assert c.post("/auth/login", json={"usuario": "auditor", "clave": "mala"}).status_code == 429
+
+
+def test_login_correcto_emite_token_con_el_rol_de_la_cuenta(construir, tmp_path, monkeypatch):
+    from gerald import usuarios
+
+    c, _ = _cliente(construir, tmp_path, monkeypatch)
+    monkeypatch.setitem(usuarios.CUENTAS, "prueba", usuarios.Cuenta(
+        id="ADM-T", rol="administrador", nombre="Prueba", correo_de="admin", clave_hash=usuarios.hashear("Clave-de-prueba-1")))
+    r = c.post("/auth/login", json={"usuario": "prueba", "clave": "Clave-de-prueba-1"})
+    assert r.status_code == 200 and r.json()["rol"] == "administrador"
     assert c.get("/revision", headers={"Authorization": "Bearer " + r.json()["token"]}).status_code == 200
-    assert c.post("/demo/sesion", json={"rol": "superusuario", "id": "X-1"}).status_code == 422
 
 
 def test_actividad_muestra_cada_agente_en_orden(construir, tmp_path, monkeypatch):

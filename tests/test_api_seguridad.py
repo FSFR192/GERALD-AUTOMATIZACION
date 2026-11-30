@@ -111,7 +111,7 @@ def test_openapi_declara_bearer_y_carriles(cliente):
     esquema = c.get("/openapi.json").json()
     assert esquema["components"]["securitySchemes"]["HTTPBearer"]["scheme"] == "bearer"  # botón Authorize
     etiquetas = {op["tags"][0] for ruta in esquema["paths"].values() for op in ruta.values()}
-    assert etiquetas == {"Cliente", "Administrador", "Almacén", "Gobernanza"}
+    assert etiquetas == {"Acceso", "Cliente", "Administrador", "Almacén", "Gobernanza"}
     operaciones = [op for ruta in esquema["paths"].values() for op in ruta.values()]
     parametros = [p["name"] for op in operaciones for p in op.get("parameters", [])]
     assert "authorization" not in parametros  # el token ya no es un campo de texto suelto

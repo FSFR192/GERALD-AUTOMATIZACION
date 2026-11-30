@@ -2,11 +2,13 @@
 
 import hashlib
 import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from pathlib import Path
 
+import jwt
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -15,6 +17,7 @@ from pydantic import BaseModel, Field, ValidationError
 from gerald.api.seguridad import FIRMAS, Rol, Usuario, autenticar, limitar, requerir_rol, validar_archivo
 from gerald.calibracion import informe
 from gerald.config import settings
+from gerald.usuarios import autenticar_credenciales
 from gerald.graph import construir_grafo, ejecutar_pedido, reanudar, resumen, serializador
 from gerald.observabilidad import configurar_trazas, forzar_flush_langsmith
 from gerald.schemas.pedido import DatosPedido, PedidoEntrada
@@ -344,7 +347,7 @@ async def crear_pedido(
         destino.write_bytes(contenido)
 
     # Asignar cliente destino: usa el cliente especificado en payload o usuario.id
-    cid = getattr(cuerpo, "cliente_id", None) or cliente_id or usuario.id
+    cid = usuario.id if usuario.rol == "cliente" else (getattr(cuerpo, "cliente_id", None) or cliente_id or usuario.id)
 
     pedido = PedidoEntrada(
         pedido_id=pedido_id,
@@ -577,27 +580,44 @@ def registrar_ingreso(cuerpo: Ingreso, usuario: Usuario = Depends(requerir_rol("
     return {pid: reanudar(grafo, pid, None, servicios) for pid in pedidos}
 
 
-# ---------- Modo demo: inicio de sesión sin pegar tokens ----------
-class SesionDemo(BaseModel):
-    rol: Rol
-    id: str = Field(..., pattern=r"^[A-Za-z0-9-]{2,20}$")
+# ---------- Inicio de sesión con usuario y contraseña ----------
+class Credenciales(BaseModel):
+    usuario: str = Field(..., min_length=2, max_length=40)
+    clave: str = Field(..., min_length=1, max_length=128)
 
 
-@app.post("/demo/sesion", include_in_schema=False)
-@app.post("/demo/sesion/", include_in_schema=False)
-@app.post("/api/demo/sesion", include_in_schema=False)
-@app.post("/api/demo/sesion/", include_in_schema=False)
-def sesion_demo(cuerpo: SesionDemo):
-    """Solo con GERALD_MODO=demo. En producción el token lo emite el proveedor de identidad."""
-    if settings().modo != "demo":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No disponible")
-    from gerald.demo import token
+_FALLOS: dict[str, list[float]] = {}  # clave "ip|usuario" → instantes de intentos fallidos (en memoria)
+_MAX_FALLOS, _VENTANA_S = 5, 300
 
+
+def _bloqueado(clave: str) -> bool:
+    ahora = time.time()
+    recientes = [t for t in _FALLOS.get(clave, []) if ahora - t < _VENTANA_S]
+    _FALLOS[clave] = recientes
+    return len(recientes) >= _MAX_FALLOS
+
+
+@app.post("/auth/login", tags=["Acceso"], summary="Iniciar sesión (usuario y contraseña)")
+@app.post("/api/auth/login", include_in_schema=False)
+def iniciar_sesion(cuerpo: Credenciales, solicitud: Request):
     cfg = settings()
-    correo = {"cliente": cfg.correo_cliente_demo, "administrador": cfg.correo_admin, "almacen": cfg.correo_almacen}.get(
-        cuerpo.rol
+    if os.environ.get("VERCEL") and cfg.jwt_secreto.get_secret_value().startswith("solo-desarrollo"):
+        # Con el secreto por defecto (público en el repositorio) cualquiera podría falsificar tokens.
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Servidor sin GERALD_JWT_SECRETO configurado")
+    clave_limite = f"{solicitud.client.host if solicitud.client else '?'}|{cuerpo.usuario.strip().lower()}"
+    if _bloqueado(clave_limite):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Demasiados intentos. Espere 5 minutos.")
+    cuenta = autenticar_credenciales(cuerpo.usuario, cuerpo.clave)
+    if cuenta is None:
+        _FALLOS.setdefault(clave_limite, []).append(time.time())
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuario o contraseña incorrectos")
+    _FALLOS.pop(clave_limite, None)
+    token = jwt.encode(
+        {"sub": cuenta.id, "rol": cuenta.rol, "correo": cuenta.correo, "exp": int(time.time()) + 8 * 3600},
+        cfg.jwt_secreto.get_secret_value(),
+        algorithm="HS256",
     )
-    return {"token": token(cuerpo.rol, cuerpo.id, correo), "rol": cuerpo.rol, "id": cuerpo.id}
+    return {"token": token, "rol": cuenta.rol, "id": cuenta.id, "empresa": cuenta.nombre}
 
 
 @app.get("/demo/estado", include_in_schema=False)
