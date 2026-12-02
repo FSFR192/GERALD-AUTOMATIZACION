@@ -13,6 +13,7 @@
   --marca-texto: #ffffff;
   
   --acento: #6366f1;
+  --primario: #6366f1;
   --acento-hover: #4f46e5;
   --acento-suave: rgba(99, 102, 241, 0.15);
   --acento-glow: rgba(99, 102, 241, 0.35);
@@ -24,11 +25,13 @@
   --ok: #10b981;
   --ok-suave: rgba(16, 185, 129, 0.14);
   --alerta: #f59e0b;
+  --alerta-texto: #fbbf24;
   --alerta-suave: rgba(245, 158, 11, 0.14);
   --error: #ef4444;
   --error-suave: rgba(239, 68, 68, 0.14);
   --info: #0284c7;
   --info-suave: rgba(2, 132, 199, 0.14);
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
 
   --sombra: 0 4px 12px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.2);
   --sombra-alta: 0 16px 40px rgba(0, 0, 0, 0.5), 0 4px 12px rgba(0, 0, 0, 0.3);
@@ -47,13 +50,25 @@
     --borde-suave: #e2e8f0;
     --texto: #0f172a;
     --texto-2: #475569;
-    --texto-3: #94a3b8;
+    --texto-3: #64748b;
     --marca: #0f172a;
+    --alerta-texto: #b45309;
     --acento-suave: rgba(99, 102, 241, 0.1);
     --sombra: 0 2px 8px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.08);
     --sombra-alta: 0 12px 32px rgba(15, 23, 42, 0.12);
     color-scheme: light;
   }
+  .aviso.error { color: #991b1b; }
+  .aviso.alerta { color: #92400e; }
+  .aviso.info { color: #075985; }
+  .aviso.ok { color: #065f46; }
+  .estado.proceso { color: #0369a1; }
+  .estado.accion { color: #c2410c; }
+  .estado.ok { color: #047857; }
+  .estado.alerta { color: #b45309; }
+  .estado.error { color: #b91c1c; }
+  .chip-rol, .badge-tech { color: #4338ca; }
+  .chip-humano { color: #c2410c; }
 }
 
 * { box-sizing: border-box; }
@@ -280,7 +295,7 @@ textarea { resize: vertical; min-height: 80px; }
 }
 .motivo-hitl {
   display: inline-flex; align-items: center; gap: 6px;
-  background: var(--alerta-suave); color: var(--alerta);
+  background: var(--alerta-suave); color: var(--alerta-texto);
   border: 1px solid rgba(245, 158, 11, 0.35);
   padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 700;
 }
@@ -350,7 +365,7 @@ textarea { resize: vertical; min-height: 80px; }
   background: linear-gradient(135deg, rgba(232, 85, 43, 0.12) 0%, rgba(99, 102, 241, 0.08) 100%);
   display: grid; gap: 12px; margin-bottom: 22px;
 }
-.cotizacion-box .monto { font-size: 34px; font-weight: 800; color: #fff; letter-spacing: -0.02em; }
+.cotizacion-box .monto { font-size: 34px; font-weight: 800; color: var(--texto); letter-spacing: -0.02em; }
 
 /* Tablas */
 table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
@@ -643,10 +658,10 @@ html { scroll-behavior: smooth; }
 
 /* Inputs: también contraseña; anillo de foco luminoso */
 input[type=password], input[type=text], input[type=number], select, textarea {
-  background: rgba(15, 23, 42, .55); border: 1px solid var(--borde); border-radius: 10px;
+  background: var(--superficie-2); color: var(--texto); border: 1px solid var(--borde); border-radius: 10px;
   padding: 11px 14px; width: 100%; transition: border-color .2s ease, box-shadow .2s ease, background .2s ease;
 }
-input:focus, select:focus, textarea:focus { border-color: var(--acento); box-shadow: 0 0 0 4px var(--acento-suave); background: rgba(15, 23, 42, .8); }
+input:focus, select:focus, textarea:focus { border-color: var(--acento); box-shadow: 0 0 0 4px var(--acento-suave); background: var(--superficie); }
 
 /* ---------- Pantalla de ingreso ---------- */
 .login-contenedor { position: relative; overflow: hidden; }
@@ -663,8 +678,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--acento); box-sha
 }
 .login-tarjeta form { display: grid; gap: 14px; margin-top: 8px; }
 .login-tarjeta {
-  --texto: #f3f4f6; --texto-2: #a5b4cf; --borde: #2a364f; --acento-suave: rgba(99, 102, 241, .18);
-  background: rgba(15, 23, 42, .72); border-color: rgba(148, 163, 184, .2); color: var(--texto);
+  --superficie: #111827; --superficie-2: #1f293d; --superficie-3: #2d3b55;
+  --texto: #f3f4f6; --texto-2: #a5b4cf; --texto-3: #94a3b8;
+  --borde: #2a364f; --acento-suave: rgba(99, 102, 241, .18);
+  background: rgba(15, 23, 42, .78); border-color: rgba(148, 163, 184, .2); color: var(--texto);
 }
 .login-tarjeta h1 { background: var(--grad-marca); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .chip-multi { animation: latido 2.4s ease-in-out infinite; }
@@ -712,3 +729,5 @@ img[src^="/captura_"]:hover, img.boceto:hover { transform: scale(1.025); box-sha
 .btn-simulacion { color: var(--texto); }
 .btn-salir { color: var(--texto-2); border: 1px solid var(--borde); border-radius: 999px; }
 .btn-salir:hover { color: var(--error); border-color: rgba(239, 68, 68, .5); background: var(--error-suave); }
+select option { background: var(--superficie); color: var(--texto); }
+div[style*="background:#0b1120"] .mute { color: #cbd5e1; }
