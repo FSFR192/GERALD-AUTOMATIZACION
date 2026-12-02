@@ -50,10 +50,12 @@ def construir_servicios_produccion():
         notificador=NotificadorCorreo(
             host=cfg.smtp_host,
             port=cfg.smtp_port,
-            remitente=cfg.smtp_usuario,
+            remitente=cfg.correo_remitente or cfg.smtp_usuario,
             usuario=cfg.smtp_usuario,
             password=cfg.smtp_password,
             asincrono=True,
+            brevo_api_key=cfg.brevo_api_key.get_secret_value() if cfg.brevo_api_key else "",
+            resend_api_key=cfg.resend_api_key.get_secret_value() if cfg.resend_api_key else "",
         ),
         interprete=InterpreteVision(),
         evaluador=EvaluadorLLM(),
@@ -596,21 +598,43 @@ def registrar_ingreso(cuerpo: Ingreso, usuario: Usuario = Depends(requerir_rol("
 
 
 # ---------- Diagnóstico del correo (solo administrador) ----------
-@app.post("/correo/diagnostico", tags=["Administrador"], summary="Probar el envío de correo (Gmail SMTP)")
+@app.post("/correo/diagnostico", tags=["Administrador"], summary="Probar el envío de correo (HTTPS Brevo/Resend o SMTP)")
 @app.post("/api/correo/diagnostico", include_in_schema=False)
 def diagnostico_correo(usuario: Usuario = Depends(requerir_rol("administrador"))):
-    """Intenta iniciar sesión en el SMTP y enviar un correo de prueba al administrador. Nunca devuelve secretos."""
+    """Intenta enviar un correo de prueba al administrador vía API HTTPS o SMTP. Nunca devuelve secretos."""
     import smtplib
     from email.message import EmailMessage
 
-    from gerald.notificaciones import conectar_smtp
+    from gerald.errores import ErrorTransitorio
+    from gerald.notificaciones import ErrorConfiguracionCorreo, conectar_smtp, enviar_correo_https
 
     cfg = settings()
-    if not cfg.smtp_password:
-        return {"ok": False, "error": "GERALD_SMTP_PASSWORD no está configurada en este servidor."}
+    remitente = cfg.correo_remitente or cfg.smtp_usuario
+    asunto = "✅ Gerald Sport — prueba de correo"
+    texto = "Si lee este mensaje, el envío de correos del sistema funciona correctamente."
+
+    if cfg.brevo_api_key or cfg.resend_api_key:
+        proveedor, api_key = (
+            ("brevo", cfg.brevo_api_key.get_secret_value())
+            if cfg.brevo_api_key
+            else ("resend", cfg.resend_api_key.get_secret_value())  # type: ignore[union-attr]
+        )
+        try:
+            enviar_correo_https(proveedor, api_key, remitente, cfg.correo_admin, asunto, f"<p>{texto}</p>", texto)
+            return {"ok": True, "enviado_a": cfg.correo_admin, "canal": f"{proveedor} HTTPS"}
+        except (ErrorConfiguracionCorreo, ErrorTransitorio) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    es_local = cfg.smtp_host in {"localhost", "127.0.0.1", "mailpit"} or cfg.smtp_port == 1025
+    if not cfg.smtp_password and not es_local:
+        return {
+            "ok": False,
+            "error": "Configure GERALD_BREVO_API_KEY (recomendado en Vercel), GERALD_RESEND_API_KEY o GERALD_SMTP_PASSWORD.",
+        }
+
     msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = f"Gerald Sport <{cfg.smtp_usuario}>", cfg.correo_admin, "✅ Gerald Sport — prueba de correo"
-    msg.set_content("Si lee este mensaje, el envío de correos del sistema funciona correctamente.")
+    msg["From"], msg["To"], msg["Subject"] = f"Gerald Sport <{remitente}>", cfg.correo_admin, asunto
+    msg.set_content(texto)
     ultimo: Exception | None = None
     for _ in range(2):  # una conexión cortada a mitad del envío se reintenta con una conexión nueva
         try:
@@ -622,12 +646,14 @@ def diagnostico_correo(usuario: Usuario = Depends(requerir_rol("administrador"))
                     smtp.quit()
                 except (OSError, smtplib.SMTPException):
                     pass
-            return {"ok": True, "enviado_a": cfg.correo_admin}
+            return {"ok": True, "enviado_a": cfg.correo_admin, "canal": f"SMTP {cfg.smtp_host}:{cfg.smtp_port}"}
         except smtplib.SMTPAuthenticationError:
             return {"ok": False, "error": "Gmail rechazó el usuario/contraseña. Use una contraseña de aplicación de 16 letras (sin espacios)."}
         except (OSError, smtplib.SMTPException) as exc:
             ultimo = exc
-    return {"ok": False, "error": f"{type(ultimo).__name__}: {str(ultimo)[:160]} (se probó el puerto 587 y el 465)"}
+    puertos = "587 y 465" if cfg.smtp_host.endswith("gmail.com") and cfg.smtp_port != 465 else str(cfg.smtp_port)
+    sugerencia = " En Vercel los puertos SMTP suelen bloquearse; use GERALD_BREVO_API_KEY (HTTPS 443)." if os.environ.get("VERCEL") else ""
+    return {"ok": False, "error": f"{type(ultimo).__name__}: {str(ultimo)[:160]} ({cfg.smtp_host} puerto {puertos}).{sugerencia}"}
 
 
 # ---------- Inicio de sesión con usuario y contraseña ----------

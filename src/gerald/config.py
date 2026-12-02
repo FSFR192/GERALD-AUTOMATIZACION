@@ -38,15 +38,36 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_usuario: str = "fenandofloresrivera@gmail.com"
     smtp_password: str = ""
+    brevo_api_key: SecretStr | None = None
+    resend_api_key: SecretStr | None = None
+    correo_remitente: str = ""
     correo_admin: str = "fenandofloresrivera@gmail.com"
     correo_almacen: str = "fenandofloresrivera@gmail.com"
     correo_cliente_demo: str = "floresllapofernando@gmail.com"  # destinatario de los clientes en modo demo
 
-    @field_validator("google_api_key", mode="before")
+    @field_validator("google_api_key", "brevo_api_key", "resend_api_key", mode="before")
     @classmethod
     def _clave_vacia_es_ausente(cls, valor: object) -> object:
-        """`GERALD_GOOGLE_API_KEY=` (vacía) equivale a no configurada → ErrorSistema claro en get_llm()."""
-        return None if isinstance(valor, str) and not valor.strip() else valor
+        """`GERALD_*_KEY=` (vacía) equivale a no configurada."""
+        if isinstance(valor, str):
+            limpio = valor.strip()
+            return None if not limpio else limpio
+        return valor
+
+    @field_validator(
+        "smtp_host",
+        "smtp_usuario",
+        "smtp_password",
+        "correo_remitente",
+        "correo_admin",
+        "correo_almacen",
+        "correo_cliente_demo",
+        mode="before",
+    )
+    @classmethod
+    def _limpiar_texto_correo(cls, valor: object) -> object:
+        """Elimina espacios/saltos de línea accidentales al pegar secretos en Vercel o `.env`."""
+        return valor.strip() if isinstance(valor, str) else valor
 
 
 @lru_cache

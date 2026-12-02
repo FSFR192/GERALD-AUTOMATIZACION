@@ -79,24 +79,30 @@ class ConRespaldoLocal:
 
 
 class NotificadorConsola(NotificadorMemoria):
-    """Notificador de demo: logea a consola y, si hay credenciales SMTP, envía correo real por Gmail."""
+    """Notificador de demo: logea a consola y envía correo real vía HTTPS (Brevo/Resend) o SMTP si hay credenciales."""
 
     def __init__(self) -> None:
         super().__init__()
-        cfg = settings()  # lee GERALD_SMTP_* también desde .env (os.environ no lo carga)
-        if cfg.smtp_password:
+        cfg = settings()  # lee GERALD_* también desde .env (os.environ no lo carga)
+        brevo_key = cfg.brevo_api_key.get_secret_value() if cfg.brevo_api_key else ""
+        resend_key = cfg.resend_api_key.get_secret_value() if cfg.resend_api_key else ""
+        es_local_plano = cfg.smtp_host in {"localhost", "127.0.0.1", "mailpit"} or cfg.smtp_port == 1025
+        if brevo_key or resend_key or cfg.smtp_password or es_local_plano:
             self._gmail = NotificadorCorreo(
                 host=cfg.smtp_host,
                 port=cfg.smtp_port,
-                remitente=cfg.smtp_usuario,
+                remitente=cfg.correo_remitente or cfg.smtp_usuario,
                 usuario=cfg.smtp_usuario,
                 password=cfg.smtp_password,
                 asincrono=True,
+                brevo_api_key=brevo_key,
+                resend_api_key=resend_key,
             )
-            log.info("📧 Notificador Gmail activo: correos reales habilitados")
+            canal = "Brevo HTTPS" if brevo_key else "Resend HTTPS" if resend_key else f"SMTP {cfg.smtp_host}:{cfg.smtp_port}"
+            log.info("📧 Notificador activo (%s): correos habilitados", canal)
         else:
             self._gmail = None
-            log.info("📧 Notificador en modo consola (sin GERALD_SMTP_PASSWORD)")
+            log.info("📧 Notificador en modo consola (sin GERALD_BREVO_API_KEY / GERALD_RESEND_API_KEY / GERALD_SMTP_PASSWORD)")
 
     def vaciar(self, timeout: float = 25.0) -> None:
         if self._gmail:

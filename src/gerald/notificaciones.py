@@ -1,8 +1,11 @@
 """Notificador de producción (P08): correo con plantillas e idempotencia por (pedido, evento, destino).
 
-Soporta Gmail SMTP con TLS (puerto 587) y App Passwords, además de SMTP plano para desarrollo local.
+Soporta envío por API HTTPS (Brevo / Resend en puerto 443, ideal para Vercel/serverless),
+Gmail SMTP con TLS (587 / 465 SSL) y SMTP plano local (Mailpit).
 """
 
+import http.client
+import json
 import logging
 import os
 import queue
@@ -10,7 +13,6 @@ import smtplib
 import ssl
 import threading
 import time
-from email.message import EmailMessage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Any
@@ -171,12 +173,87 @@ PLANTILLAS: dict[str, tuple[str, str]] = {
 }
 
 
+class ErrorConfiguracionCorreo(Exception):
+    """Error no transitorio al enviar correo (credenciales inválidas, remitente no verificado, etc.)."""
+
+
+def _payload_brevo(remitente: str, destinatario: str, asunto: str, cuerpo_html: str, texto_plano: str) -> dict[str, Any]:
+    return {
+        "sender": {"name": "Gerald Sport", "email": remitente},
+        "to": [{"email": destinatario}],
+        "subject": asunto,
+        "htmlContent": cuerpo_html,
+        "textContent": texto_plano,
+    }
+
+
+def _payload_resend(remitente: str, destinatario: str, asunto: str, cuerpo_html: str, texto_plano: str) -> dict[str, Any]:
+    return {
+        "from": f"Gerald Sport <{remitente}>",
+        "to": [destinatario],
+        "subject": asunto,
+        "html": cuerpo_html,
+        "text": texto_plano,
+    }
+
+
+_PROVEEDORES_HTTPS: dict[str, tuple[str, str, str, Any]] = {
+    "brevo": ("api.brevo.com", "/v3/smtp/email", "api-key", _payload_brevo),
+    "resend": ("api.resend.com", "/emails", "Authorization", _payload_resend),
+}
+
+
+def enviar_correo_https(
+    proveedor: str,
+    api_key: str,
+    remitente: str,
+    destinatario: str,
+    asunto: str,
+    cuerpo_html: str,
+    texto_plano: str = "",
+    timeout: float = 15.0,
+) -> None:
+    """Envía un correo por API HTTPS (puerto 443), evitando bloqueos SMTP en serverless/Vercel."""
+    host, path, header_auth, construir_payload = _PROVEEDORES_HTTPS[proveedor]
+    token = f"Bearer {api_key.strip()}" if proveedor == "resend" else api_key.strip()
+    payload = construir_payload(remitente.strip(), destinatario.strip(), asunto, cuerpo_html, texto_plano or asunto)
+    headers = {
+        header_auth: token,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "gerald-sport/1.0",
+    }
+    conn = http.client.HTTPSConnection(host, timeout=timeout, context=ssl.create_default_context())
+    try:
+        conn.request("POST", path, body=json.dumps(payload).encode("utf-8"), headers=headers)
+        resp = conn.getresponse()
+        cuerpo = resp.read().decode("utf-8", "replace")
+    except (OSError, http.client.HTTPException) as exc:
+        raise ErrorTransitorio("notificacion", f"{proveedor} HTTPS falló: {exc}") from exc
+    finally:
+        conn.close()
+
+    if 200 <= resp.status < 300:
+        return
+    if 400 <= resp.status < 500 and resp.status != 429:
+        raise ErrorConfiguracionCorreo(f"{proveedor} HTTP {resp.status}: {cuerpo[:220]}")
+    raise ErrorTransitorio("notificacion", f"{proveedor} HTTP {resp.status}: {cuerpo[:220]}")
+
+
 def conectar_smtp(host: str, port: int, usuario: str, password: str, timeout: float = 15) -> smtplib.SMTP:
     """Abre sesión SMTP autenticada. Con Gmail, si el 587 (STARTTLS) se corta o no conecta, prueba el 465 (SSL).
 
     Algunas redes (p. ej. serverless) cierran el 587 con «Broken pipe / Connection unexpectedly closed»;
     el 465 usa TLS implícito y suele pasar. Un error de credenciales no se reintenta (no sirve de nada).
     """
+    host = host.strip()
+    usuario = usuario.strip()
+    password = password.strip()
+    if host.endswith("gmail.com"):
+        password = password.replace(" ", "")
+    if not password and (host in {"localhost", "127.0.0.1", "mailpit"} or port == 1025):
+        return smtplib.SMTP(host, port, timeout=timeout)
+
     intentos: list[tuple[int, bool]] = [(port, port == 465)]
     if host.endswith("gmail.com") and port != 465:
         intentos.append((465, True))
@@ -208,7 +285,7 @@ def conectar_smtp(host: str, port: int, usuario: str, password: str, timeout: fl
 
 
 class NotificadorCorreo:
-    """Notificador con soporte Gmail SMTP TLS (P08).
+    """Notificador con soporte HTTPS (Brevo/Resend) y Gmail SMTP TLS (P08).
 
     Un correo caído nunca detiene a los agentes: el aviso queda en la bandeja de salida y la
     tarea programada lo reintenta. El portal web es el canal principal de las acciones del cliente.
@@ -229,12 +306,16 @@ class NotificadorCorreo:
         usuario: str | None = None,
         password: str | None = None,
         asincrono: bool = False,
+        brevo_api_key: str = "",
+        resend_api_key: str = "",
     ) -> None:
-        self.host = host
+        self.host = host.strip()
         self.port = port
-        self.remitente = remitente or os.environ.get("GERALD_SMTP_REMITENTE", "fenandofloresrivera@gmail.com")
-        self.usuario = usuario or os.environ.get("GERALD_SMTP_USUARIO", self.remitente)
-        self.password = password or os.environ.get("GERALD_SMTP_PASSWORD", "")
+        self.remitente = (remitente or os.environ.get("GERALD_SMTP_REMITENTE", "fenandofloresrivera@gmail.com")).strip()
+        self.usuario = (usuario or os.environ.get("GERALD_SMTP_USUARIO", self.remitente)).strip()
+        self.password = (password or os.environ.get("GERALD_SMTP_PASSWORD", "")).strip()
+        self.brevo_api_key = brevo_api_key.strip()
+        self.resend_api_key = resend_api_key.strip()
         self.asincrono = asincrono
         self._enviados: set[tuple[str, str, str]] = set()
         self._encolados: set[tuple[str, str, str]] = set()
@@ -356,15 +437,35 @@ class NotificadorCorreo:
         asunto = asunto_tpl.format_map(_Seguro(valores))
         cuerpo_html = cuerpo_tpl.format_map(_Seguro(valores))
 
+        # Versión texto plano como fallback
+        texto_plano = asunto + "\n\n" + _strip_html(cuerpo_html)
+        if self.brevo_api_key or self.resend_api_key:
+            proveedor, api_key = (
+                ("brevo", self.brevo_api_key) if self.brevo_api_key else ("resend", self.resend_api_key)
+            )
+            try:
+                enviar_correo_https(
+                    proveedor,
+                    api_key,
+                    self.remitente,
+                    destinatario,
+                    asunto,
+                    cuerpo_html,
+                    texto_plano,
+                )
+                log.info("✅ correo [%s] enviado (%s) a %s · %s", evento, proveedor, destinatario, pedido_id)
+                return
+            except (ErrorTransitorio, ErrorConfiguracionCorreo) as exc:
+                self._caido_hasta = time.monotonic() + self.PAUSA_TRAS_FALLO_S
+                log.error("❌ correo [%s] (%s) falló para %s · %s: %s", evento, proveedor, destinatario, pedido_id, exc)
+                raise ErrorTransitorio("notificacion", str(exc)) from exc
+
         msg = MIMEMultipart("alternative")
         msg["From"] = f"Gerald Sport <{self.remitente}>"
         msg["To"] = destinatario
         msg["Subject"] = asunto
         msg["X-Gerald-Pedido"] = pedido_id
         msg["X-Gerald-Evento"] = evento
-
-        # Versión texto plano como fallback
-        texto_plano = asunto + "\n\n" + _strip_html(cuerpo_html)
         msg.attach(MIMEText(texto_plano, "plain", "utf-8"))
         msg.attach(MIMEText(cuerpo_html, "html", "utf-8"))
 

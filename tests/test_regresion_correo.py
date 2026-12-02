@@ -96,3 +96,81 @@ def test_gmail_cae_al_puerto_465_si_el_587_se_corta(monkeypatch):
     monkeypatch.setattr(smtplib, "SMTP_SSL", Ssl)
     assert isinstance(conectar_smtp("smtp.gmail.com", 587, "u@gmail.com", "clave"), Ssl)
     assert usados == [("587", 587), ("ssl", 465)]
+
+
+def test_envio_https_brevo_en_notificador_y_diagnostico(monkeypatch):
+    """Con GERALD_BREVO_API_KEY los pedidos y el diagnóstico envían por HTTPS (443) sin abrir SMTP."""
+    import http.client
+    import json
+
+    from gerald.api.main import diagnostico_correo
+    from gerald.api.seguridad import Usuario
+    from gerald.config import settings
+
+    enviados = []
+
+    class RespuestaFalsa:
+        status = 201
+
+        def read(self):
+            return b'{"messageId":"<1@brevo>"}'
+
+    class ConexionFalsa:
+        def __init__(self, host, *a, **k):
+            self.host = host
+
+        def request(self, method, path, body=None, headers=None):
+            enviados.append((self.host, method, path, headers["api-key"], json.loads(body.decode("utf-8"))))
+
+        def getresponse(self):
+            return RespuestaFalsa()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", ConexionFalsa)
+
+    n = NotificadorCorreo(brevo_api_key="xkeysib-test", remitente="fenandofloresrivera@gmail.com")
+    n.enviar("recepcion", "floresllapofernando@gmail.com", "P-100", {})
+    assert len(enviados) == 1
+    host, method, path, key, payload = enviados[0]
+    assert host == "api.brevo.com" and method == "POST" and path == "/v3/smtp/email" and key == "xkeysib-test"
+    assert payload["sender"]["email"] == "fenandofloresrivera@gmail.com"
+    assert payload["to"] == [{"email": "floresllapofernando@gmail.com"}]
+
+    monkeypatch.setenv("GERALD_BREVO_API_KEY", " xkeysib-env \n")
+    monkeypatch.setenv("GERALD_CORREO_ADMIN", " fenandofloresrivera@gmail.com ")
+    settings.cache_clear()
+    try:
+        res = diagnostico_correo(Usuario(id="ADM", rol="administrador", correo="fenandofloresrivera@gmail.com"))
+        assert res["ok"] is True
+        assert res["enviado_a"] == "fenandofloresrivera@gmail.com"
+        assert res["canal"] == "brevo HTTPS"
+        assert enviados[-1][3] == "xkeysib-env"
+    finally:
+        settings.cache_clear()
+
+
+def test_demo_activa_notificador_con_brevo_o_mailpit(monkeypatch):
+    from gerald.config import settings
+    from gerald.demo import NotificadorConsola
+
+    monkeypatch.setenv("GERALD_BREVO_API_KEY", "xkeysib-demo")
+    settings.cache_clear()
+    try:
+        nc = NotificadorConsola()
+        assert nc._gmail is not None
+        assert nc._gmail.brevo_api_key == "xkeysib-demo"
+    finally:
+        settings.cache_clear()
+
+    monkeypatch.delenv("GERALD_BREVO_API_KEY", raising=False)
+    monkeypatch.setenv("GERALD_SMTP_HOST", "localhost")
+    monkeypatch.setenv("GERALD_SMTP_PORT", "1025")
+    settings.cache_clear()
+    try:
+        nc = NotificadorConsola()
+        assert nc._gmail is not None
+        assert nc._gmail.host == "localhost" and nc._gmail.port == 1025
+    finally:
+        settings.cache_clear()
