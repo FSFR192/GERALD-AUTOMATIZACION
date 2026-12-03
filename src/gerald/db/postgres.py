@@ -206,11 +206,6 @@ class AlmacenPG:
             ).fetchall()
         return {f[0]: f[1] for f in filas}
 
-    def inventario(self) -> list[dict[str, Any]]:
-        with _tx(self.pool, "inventario") as cx:
-            filas = cx.execute("SELECT material_id, disponible, reservado FROM inventario ORDER BY material_id").fetchall()
-        return [{"material_id": f[0], "disponible": f[1], "reservado": f[2]} for f in filas]
-
     def reservar(self, pedido_id: str, requeridos: dict[str, Decimal]) -> dict[str, Decimal]:
         """Transacción única con bloqueo de filas (SELECT ... FOR UPDATE). Idempotente por pedido."""
         try:
