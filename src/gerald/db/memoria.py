@@ -105,6 +105,12 @@ class AlmacenMemoria:
     def stock(self, ids: list[str]) -> dict[str, Decimal]:
         return {i: self.disponible.get(i, Decimal(0)) for i in ids}
 
+    def inventario(self) -> list[dict[str, Any]]:
+        return [
+            {"material_id": i, "disponible": self.disponible.get(i, Decimal(0)), "reservado": self.reservado.get(i, Decimal(0))}
+            for i in self._materiales
+        ]
+
     def prendas(self) -> dict[str, list[str]]:
         resultado: dict[str, list[str]] = defaultdict(list)
         for prenda, talla in self._recetas:

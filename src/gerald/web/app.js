@@ -1012,7 +1012,9 @@ async function vistaBandeja() {
   const contador = h("span", {});
   let filtroEmpresa = "todas";
   let listaPedidos = [];
+  let todosPedidos = [];
   let firma = "";
+  const cajaHistorial = h("div", { style: "margin-top:22px" });
 
   // Filtros por empresa
   const opcionesFiltro = [
@@ -1057,12 +1059,14 @@ async function vistaBandeja() {
     cabecera("Torre de Control Multi-Empresa", "Bandeja de revisión Human-in-the-Loop (HITL) para pedidos que requieren aprobación humana.", contador),
     kpis,
     h("div", { class: "filtros-barra" }, botonesFiltro),
-    caja);
+    caja,
+    cajaHistorial);
 
   async function refrescar() {
-    const { pedidos } = await api("/revision");
+    const [{ pedidos }, todos] = await Promise.all([api("/revision"), api("/pedidos")]);
     listaPedidos = pedidos;
-    const nueva = pedidos.map((p) => p.pedido_id).join(",") + ":" + filtroEmpresa;
+    todosPedidos = todos.pedidos;
+    const nueva = pedidos.map((p) => p.pedido_id).join(",") + "|" + todosPedidos.map((p) => p.pedido_id + p.estado).join(",") + ":" + filtroEmpresa;
     if (nueva === firma) return;
     firma = nueva;
 
@@ -1081,6 +1085,7 @@ async function vistaBandeja() {
       ? listaPedidos
       : listaPedidos.filter((p) => p.cliente_id === filtroEmpresa || p.cliente_id?.includes(filtroEmpresa.replace("C-", "")));
 
+    pintarHistorial();
     if (!filtrados.length) {
       caja.replaceChildren(h("div", { class: "tarjeta" },
         vacio("✅", "Sin casos pendientes de revisión",
@@ -1091,6 +1096,32 @@ async function vistaBandeja() {
     }
 
     caja.replaceChildren(...filtrados.map(tarjetaRevision));
+  }
+
+  function pintarHistorial() {
+    const lista = filtroEmpresa === "todas" ? todosPedidos : todosPedidos.filter((p) => p.cliente_id === filtroEmpresa);
+    const conteo = (est) => lista.filter((p) => est.includes(p.estado)).length;
+    const resumenEstados = h("div", { class: "fila", style: "gap:8px;flex-wrap:wrap;margin:6px 0 12px" },
+      h("span", { class: "estado ok" }, `${conteo(["en_produccion", "reservado", "contratado"])} en producción / contratados`),
+      h("span", { class: "estado accion" }, `${conteo(["cotizado"])} cotizados`),
+      h("span", { class: "estado alerta" }, `${conteo(["en_revision", "esperando_abastecimiento", "pendiente_reproceso"])} en espera`),
+      h("span", { class: "estado neutro" }, `${conteo(["no_contratado", "observado", "duplicado", "detenido"])} cerrados / observados`));
+    cajaHistorial.replaceChildren(
+      h("h3", { style: "margin-bottom:4px" }, `📋 Todos los pedidos (${lista.length})`),
+      resumenEstados,
+      lista.length
+        ? h("div", { class: "tarjeta" }, h("table", {},
+          h("thead", {}, h("tr", {}, h("th", {}, "Pedido"), h("th", {}, "Empresa"), h("th", {}, "Prendas"), h("th", { class: "num" }, "Costo"), h("th", {}, "Estado"))),
+          h("tbody", {}, lista.map((p) => {
+            const [etq, clase] = ESTADOS[p.estado] || [p.estado, "neutro"];
+            return h("tr", {},
+              h("td", { class: "mono" }, p.pedido_id),
+              h("td", {}, badgeEmpresa(p.cliente_id)),
+              h("td", {}, (p.lineas || []).map((l) => `${l.cantidad} ${l.prenda} ${l.talla}`).join(", ")),
+              h("td", { class: "num" }, p.costo_total_pen ? soles(p.costo_total_pen) : "—"),
+              h("td", {}, h("span", { class: "estado " + clase }, etq)));
+          }))))
+        : h("div", { class: "tarjeta" }, vacio("🗂️", "Aún no hay pedidos", "Cuando las empresas envíen pedidos aparecerán aquí con su estado.")));
   }
 
   function tarjetaRevision(p) {
@@ -1158,35 +1189,55 @@ async function vistaBandeja() {
 async function vistaCalibracion() {
   const dias = h("select", { "aria-label": "Periodo de evaluación" }, [7, 30, 90].map((d) => h("option", { value: d }, `Últimos ${d} días`)));
   const caja = h("div", {});
+  let firma = "";
   contenedor.append(
-    cabecera("Gobernanza y Calibración IA", "Monitoreo de deriva de decisiones y SLA de cotizaciones para todos los clientes corporativos.", dias),
+    cabecera("Gobernanza y Calibración IA", "Monitoreo de deriva, umbral de costo y SLA de cotizaciones para todos los clientes corporativos.", dias),
     caja);
 
   async function refrescar() {
     const r = await api("/calibracion?dias=" + dias.value);
+    const nueva = JSON.stringify(r);
+    if (nueva === firma) return;
+    firma = nueva;
+    const u = r.umbral;
     const tiles = ["alta", "media", "baja"].map((nivel) => {
       const t = r.por_confianza[nivel];
+      const enCurso = Math.max(0, t.pedidos - t.contratados - t.fallidos);
       const exito = t.pedidos ? Math.round((t.contratados / t.pedidos) * 100) : 0;
       return h("div", { class: "tarjeta tile" },
         h("div", { class: "etiqueta" }, "Confianza " + nivel),
         h("div", { class: "valor" }, t.pedidos, h("span", { class: "mute", style: "font-size:14px;font-weight:500" }, " pedidos")),
-        h("div", { class: "peq" }, `${t.contratados} contratados · ${t.fallidos} fallidos · fallo ${(t.tasa_fallo * 100).toFixed(1)} %`),
+        h("div", { class: "peq" }, `${t.contratados} contratados · ${enCurso} en curso · ${t.fallidos} fallidos · fallo ${(t.tasa_fallo * 100).toFixed(1)} %`),
         h("div", { class: "barra-progreso", title: `${exito}% contratados` }, h("div", { class: t.tasa_fallo > 0.05 ? "fallo" : "", style: `width:${exito}%` })));
     });
+    const totalUmbral = u.pedidos_dentro + u.pedidos_sobre_umbral;
+    const pctDentro = totalUmbral ? Math.round((u.pedidos_dentro / totalUmbral) * 100) : 0;
 
     caja.replaceChildren(
       r.deriva
         ? h("div", { class: "aviso error" }, h("strong", {}, "Alerta de Deriva en Evaluador LLM"), "Los pedidos catalogados con confianza alta presentan tasa de fallo > 5%. Se recomienda recalibrar prompts o umbrales.")
-        : h("div", { class: "aviso ok" }, h("strong", {}, "Modelo Calibrado y Estable"), `Se analizaron ${r.total} decisiones multiagente sin deriva en el periodo seleccionado.`),
+        : h("div", { class: "aviso ok" }, h("strong", {}, "Modelo Calibrado y Estable"), `Se analizaron ${r.total} decisiones multiagente (${r.en_curso} aún en curso) sin deriva en el periodo seleccionado.`),
       h("div", { class: "tiles" }, tiles),
+      h("div", { class: "tarjeta", style: "margin-bottom:18px" },
+        h("div", { class: "tarjeta-cuerpo" },
+          h("h3", { style: "margin-bottom:10px" }, "⚖️ Umbral de costo y política vigente"),
+          h("p", { class: "mute peq", style: "margin:0 0 10px" }, "Un pedido se aprueba solo si la confianza es alta y su costo no supera el umbral; en cualquier otro caso lo revisa el administrador."),
+          h("div", { class: "fila", style: "gap:10px;flex-wrap:wrap;margin-bottom:12px" },
+            h("span", { class: "estado accion" }, `Umbral de costo: ${soles(u.umbral_costo_pen)}`),
+            h("span", { class: "estado proceso" }, `Confianza alta ≥ ${u.puntaje_minimo_alta}`),
+            h("span", { class: "estado proceso" }, `Confianza media ≥ ${u.puntaje_minimo_media}`),
+            h("span", { class: "estado neutro" }, `Merma: ${u.merma_pct} %`)),
+          h("div", { class: "peq", style: "margin-bottom:6px" }, `${u.pedidos_dentro} pedidos dentro del umbral · ${u.pedidos_sobre_umbral} lo superan (${pctDentro} % dentro)`),
+          h("div", { class: "barra-progreso" }, h("div", { style: `width:${pctDentro}%` })))),
       h("div", { class: "tarjeta" },
         h("div", { class: "tarjeta-cuerpo" },
           h("h3", { style: "margin-bottom:10px" }, "Recomendaciones de Gobernanza"),
           r.sugerencias.length ? h("ul", { style: "margin:0;padding-left:18px" }, r.sugerencias.map((s) => h("li", {}, s))) : h("p", { class: "mute" }, "Sin observaciones pendientes. El sistema opera dentro de los rangos óptimos."))));
   }
 
-  dias.addEventListener("change", () => refrescar().catch((e) => aviso(e.message, "error")));
+  dias.addEventListener("change", () => { firma = ""; refrescar().catch((e) => aviso(e.message, "error")); });
   await refrescar();
+  sondear(refrescar, 5000);
 }
 
 // ---------- ALMACÉN: Supply Chain & Faltantes ----------
@@ -1195,16 +1246,43 @@ async function vistaFaltantes() {
   contenedor.append(cabecera("Supply Chain & Materiales", "Control de existencias y reanudación automática de órdenes detenidas por falta de insumos."), caja);
   let firma = "";
 
+  function tablaInventario(inventario) {
+    const valorTotal = inventario.reduce((a, m) => a + Number(m.valor_pen), 0);
+    const alertas = inventario.filter((m) => m.estado !== "ok").length;
+    const etiqueta = { ok: ["Disponible", "ok"], bajo: ["Stock bajo", "alerta"], agotado: ["Agotado", "error"] };
+    return h("div", {},
+      h("div", { class: "kpi-grid", style: "margin-bottom:14px" },
+        h("div", { class: "kpi-card" }, h("span", { class: "kpi-label" }, "📦 Materiales"), h("div", { class: "kpi-valor" }, String(inventario.length)), h("span", { class: "kpi-sub" }, "Telas e insumos en catálogo")),
+        h("div", { class: "kpi-card" }, h("span", { class: "kpi-label" }, "💰 Valor en almacén"), h("div", { class: "kpi-valor" }, soles(valorTotal.toFixed(2))), h("span", { class: "kpi-sub" }, "Stock disponible a precio de catálogo")),
+        h("div", { class: "kpi-card" }, h("span", { class: "kpi-label" }, "⚠️ Alertas"), h("div", { class: "kpi-valor", style: alertas ? "color:var(--error)" : "" }, String(alertas)), h("span", { class: "kpi-sub" }, "Stock bajo o agotado"))),
+      h("div", { class: "tarjeta", style: "margin-bottom:18px" }, h("table", {},
+        h("thead", {}, h("tr", {}, h("th", {}, "Material"), h("th", {}, "Tipo"), h("th", { class: "num" }, "Disponible"), h("th", { class: "num" }, "Reservado"), h("th", { class: "num" }, "Precio unit."), h("th", { class: "num" }, "Valor"), h("th", {}, "Estado"))),
+        h("tbody", {}, inventario.map((m) => {
+          const [txt, clase] = etiqueta[m.estado] || [m.estado, "neutro"];
+          const total = Number(m.total);
+          const pct = total ? Math.round((Number(m.disponible) / total) * 100) : 0;
+          return h("tr", {},
+            h("td", {}, m.nombre, h("div", { class: "mute peq mono" }, m.material_id)),
+            h("td", {}, m.tipo),
+            h("td", { class: "num" }, `${Number(m.disponible)} ${m.unidad}`, h("div", { class: "barra-progreso", title: `${pct}% libre` }, h("div", { class: m.estado === "ok" ? "" : "fallo", style: `width:${pct}%` }))),
+            h("td", { class: "num" }, `${Number(m.reservado)} ${m.unidad}`),
+            h("td", { class: "num" }, soles(m.precio_unitario_pen)),
+            h("td", { class: "num" }, soles(m.valor_pen)),
+            h("td", {}, h("span", { class: "estado " + clase }, txt)));
+        })))));
+  }
+
   async function refrescar() {
-    const { requerimientos } = await api("/almacen/requerimientos");
-    const nueva = JSON.stringify(requerimientos);
+    const [{ requerimientos }, { inventario }] = await Promise.all([api("/almacen/requerimientos"), api("/almacen/inventario")]);
+    const nueva = JSON.stringify([requerimientos, inventario]);
     if (nueva === firma) return;
     firma = nueva;
+    const inv = tablaInventario(inventario);
     if (!requerimientos.length) {
-      caja.replaceChildren(h("div", { class: "tarjeta" }, vacio("📦", "Stock Abastecido al 100%", "Todos los pedidos activos cuentan con reservas completas de insumos.")));
+      caja.replaceChildren(inv, h("div", { class: "tarjeta" }, vacio("📦", "Stock Abastecido al 100%", "Todos los pedidos activos cuentan con reservas completas de insumos.")));
       return;
     }
-    caja.replaceChildren(h("div", { class: "tarjeta" }, h("table", {},
+    caja.replaceChildren(inv, h("h3", { style: "margin:4px 0 8px" }, "🚚 Faltantes por abastecer"), h("div", { class: "tarjeta" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", {}, "Pedido / Tenant"), h("th", {}, "Material"), h("th", { class: "num" }, "Faltante"), h("th", { class: "num" }, "Stock Actual"), h("th", {}, "Ingreso de Insumos"))),
       h("tbody", {}, requerimientos.map((r) => {
         const cantidad = h("input", { type: "number", min: "0.01", step: "0.01", value: Math.ceil(Number(r.faltante)), style: "max-width:110px", "aria-label": "Cantidad ingresada" });

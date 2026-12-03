@@ -555,13 +555,72 @@ def revisar(pedido_id: str, cuerpo: Revision, usuario: Usuario = Depends(requeri
 def ver_calibracion(dias: int = 7, usuario: Usuario = Depends(requerir_rol("administrador", "auditor"))):
     """Bucle de calibración: confianza vs resultado. Las sugerencias no cambian parámetros solas."""
     _, servicios = _grafo()
-    return informe(servicios.pedidos.etiquetas(max(1, min(dias, 365))), servicios.parametros, dias)
+    params = servicios.parametros
+    etiquetas = list(servicios.pedidos.etiquetas(max(1, min(dias, 365))))
+    con_etiqueta = {e.get("pedido_id") for e in etiquetas}
+    dentro = fuera = 0
+    for pid in servicios.pedidos.todos():
+        valores = _valores(pid)
+        if not valores:
+            continue
+        calculo = valores.get("calculo")
+        if calculo and calculo.lineas:  # umbral: el costo de cada pedido contra el parámetro vigente
+            if calculo.costo_total_pen <= params.umbral_costo_pen:
+                dentro += 1
+            else:
+                fuera += 1
+        veredicto, decision = valores.get("veredicto"), valores.get("decision")
+        if pid not in con_etiqueta and veredicto:  # decisión ya tomada, resultado aún abierto: cuenta como «en curso»
+            etiquetas.append({
+                "pedido_id": pid,
+                "puntaje": decision.puntaje if decision else None,
+                "confianza": veredicto.confianza,
+                "veredicto": veredicto.veredicto,
+                "aprobado_admin": None,
+                "resultado": "en_curso",
+            })
+    resultado = informe(etiquetas, params, dias).model_dump()
+    resultado["en_curso"] = sum(e.get("resultado") == "en_curso" for e in etiquetas)
+    resultado["umbral"] = {
+        "umbral_costo_pen": str(params.umbral_costo_pen),
+        "puntaje_minimo_alta": params.puntaje_minimo_alta,
+        "puntaje_minimo_media": params.puntaje_minimo_media,
+        "merma_pct": str(params.merma_pct),
+        "pedidos_dentro": dentro,
+        "pedidos_sobre_umbral": fuera,
+    }
+    return resultado
 
 
 # ---------- Almacén (solo cuando hay faltantes) ----------
 class Ingreso(BaseModel):
     material_id: str
     cantidad: Decimal = Field(..., gt=0)
+
+
+@app.get("/almacen/inventario", tags=["Almacén"], summary="Existencias de cada material")
+def inventario_almacen(usuario: Usuario = Depends(requerir_rol("almacen", "administrador", "auditor"))):
+    _, servicios = _grafo()
+    filas = servicios.almacen.inventario()
+    nombres = servicios.almacen.materiales([f["material_id"] for f in filas])
+    salida = []
+    for f in filas:
+        m = nombres.get(f["material_id"])
+        disp, res = Decimal(f["disponible"]), Decimal(f["reservado"])
+        total = disp + res
+        salida.append({
+            "material_id": f["material_id"],
+            "nombre": m.nombre if m else f["material_id"],
+            "tipo": m.tipo if m else "",
+            "unidad": m.unidad if m else "",
+            "precio_unitario_pen": str(m.precio_unitario_pen) if m else "0",
+            "disponible": str(disp),
+            "reservado": str(res),
+            "total": str(total),
+            "valor_pen": str((disp * m.precio_unitario_pen).quantize(Decimal("0.01"))) if m else "0",
+            "estado": "agotado" if disp <= 0 else ("bajo" if total > 0 and disp / total < Decimal("0.25") else "ok"),
+        })
+    return {"inventario": salida}
 
 
 @app.get("/almacen/requerimientos", tags=["Almacén"], summary="Faltantes pendientes de abastecer")
